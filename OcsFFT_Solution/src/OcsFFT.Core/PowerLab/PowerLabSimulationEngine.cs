@@ -4984,10 +4984,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                             // 1024 sub-steps (tempco drift bound).
                             Array.Clear(b, 0, b.Length);
                             _stampMatrix = false;
-                            long phStR = System.Diagnostics.Stopwatch.GetTimestamp();
+                            long phStR = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                             try { Stamp(a, b, hStep); }
                             finally { _stampMatrix = true; }
-                            _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStR;
+                            if (phSample) _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStR;
                             _stampAge++;
                             LastStepFactorSkips++;
                         }
@@ -4995,9 +4995,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                         {
                         Array.Clear(a, 0, a.Length);
                         Array.Clear(b, 0, b.Length);
-                        long phStM = System.Diagnostics.Stopwatch.GetTimestamp();
+                        long phStM = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                         Stamp(a, b, hStep);
-                        _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStM;
+                        if (phSample) _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStM;
                         if (StampNonFinite(a, b, total, x, "main", hStep))
                             break;   // R82.11.1: contained — route to
                                      // the retry ladder, do NOT reach
@@ -5043,10 +5043,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 _clipLu.SetMatrix(a);
                                 try
                                 {
-                                    long phFaC = System.Diagnostics.Stopwatch.GetTimestamp();
+                                    long phFaC = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                                     FactorCalls++;
                                     _clipLu.Factor();
-                                    _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaC;
+                                    if (phSample) _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaC;
                                 }
                                 catch (SingularMatrixException ex)
                                 {
@@ -5063,10 +5063,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                             lu.SetMatrix(a);
                             try
                             {
-                                long phFaM = System.Diagnostics.Stopwatch.GetTimestamp();
+                                long phFaM = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                                 FactorCalls++;
                                 lu.Factor();
-                                _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaM;
+                                if (phSample) _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaM;
                             }
                             catch (SingularMatrixException ex)
                             {
@@ -5096,9 +5096,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 + ") — check for a voltage loop with no resistance";
                             break;
                         }
-                        long phSoM = System.Diagnostics.Stopwatch.GetTimestamp();
+                        long phSoM = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                         double[] solved = solver.Solve(b, x);
-                        _phSolveAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phSoM;
+                        if (phSample) _phSolveAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phSoM;
                         if (solved == null)
                         {
                             Faulted = true;
@@ -5185,9 +5185,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                             _lastX = x;   // StampBjt linearizes from the fresh solve
                             bool rgDbg = Environment.GetEnvironmentVariable("RG_TRACE") == "1" && _rgTraceN < 60 && TimeSeconds >= _rgT0;
                             if (rgDbg) RgSnapPre();
-                            long phStX = System.Diagnostics.Stopwatch.GetTimestamp();
+                            long phStX = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                             Stamp(a, b, hStep);
-                            _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStX;
+                            if (phSample) _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStX;
                             if (rgDbg)
                             {
                                 RgSnapDiff(n, hStep);
@@ -5265,10 +5265,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 lu.SetMatrix(a);
                                 try
                                 {
-                                    long phFaX = System.Diagnostics.Stopwatch.GetTimestamp();
+                                    long phFaX = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                                     FactorCalls++;
                                     lu.Factor();
-                                    _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaX;
+                                    if (phSample) _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaX;
                                 }
                                 catch (SingularMatrixException)
                                 {
@@ -5296,9 +5296,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 MarchDelta = 1e7;
                                 break;
                             }
-                            long phSoX = System.Diagnostics.Stopwatch.GetTimestamp();
+                            long phSoX = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                             double[] again = lu.Solve(b, againBuf);
-                            _phSolveAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phSoX;
+                            if (phSample) _phSolveAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phSoX;
                             if (again == null)
                             {
                                 // R82.11.6: march-pass containment.
