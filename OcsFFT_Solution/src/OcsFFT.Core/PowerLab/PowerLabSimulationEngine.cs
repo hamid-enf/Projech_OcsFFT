@@ -9852,6 +9852,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     double cur = a[r, c];
                     double pv = prev[rb + c];
+                    // 2027-01-21 (perf): bit-equal shortcut --
+                    // the 0==0 majority of a sparse stamp and
+                    // every unchanged entry have zero diff,
+                    // always within tol, so skip the abs/tol
+                    // math. NaN != NaN still falls through to
+                    // the tolerance path exactly as before
+                    // (and StampNonFinite has already rejected
+                    // non-finite stamps before this compare).
+                    if (cur == pv) continue;
                     double mag = Math.Abs(cur) > Math.Abs(pv)
                         ? Math.Abs(cur) : Math.Abs(pv);
                     double tol = mag * eps;
