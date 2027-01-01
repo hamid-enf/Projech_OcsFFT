@@ -1,0 +1,24 @@
+  Determining projects to restore...
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Charting.Native\OcsFFT.Charting.Native.csproj (in 141 ms).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj (in 1.44 sec).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Charting\OcsFFT.Charting.csproj (in 1.44 sec).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Licensing\OcsFFT.Licensing.csproj (in 253 ms).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Transport\OcsFFT.Transport.csproj (in 3.82 sec).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\tests\OcsFFT.Core.Tests\OcsFFT.Core.Tests.csproj (in 3.63 sec).
+  Restored D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.App\OcsFFT.App.csproj (in 2.22 sec).
+  OcsFFT.Charting.Native -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Charting.Native\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.Native.dll
+D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Core\PowerLab\PowerLabSimulationEngine.cs(5550,40): warning CS0219: The variable 'nA' is assigned but its value is never used [D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj]
+  OcsFFT.Core -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Core\bin\Debug\net10.0\Enf.OcsFFT.Core.dll
+  OcsFFT.Transport -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Transport\bin\Debug\net10.0\Enf.OcsFFT.Transport.dll
+  OcsFFT.Licensing -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Licensing\bin\Debug\net10.0\Enf.OcsFFT.Licensing.dll
+  OcsFFT.Core.Tests -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\tests\OcsFFT.Core.Tests\bin\Debug\net10.0\Enf.OcsFFT.Core.Tests.dll
+  OcsFFT.Charting -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Charting\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.dll
+  OcsFFT.App -> D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.App\bin\Debug\net10.0-windows\Enf.OcsFFT.App.dll
+
+Build succeeded.
+
+D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Core\PowerLab\PowerLabSimulationEngine.cs(5550,40): warning CS0219: The variable 'nA' is assigned but its value is never used [D:\a\Projech_OcsFFT\Projech_OcsFFT\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj]
+    1 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:01:45.83
