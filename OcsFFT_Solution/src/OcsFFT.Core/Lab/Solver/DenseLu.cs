@@ -87,6 +87,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
 
         private bool _factored;
 
+        /// <summary>2027-01-21: true when _lu already holds the
+        /// exact matrix SetMatrixTrusted assembled (Factor then
+        /// skips its copy from _matrix). Cleared by Factor
+        /// (which consumes _lu in place), SetMatrix, SetEntry.</summary>
+        private bool _luCurrent;
+
         /// <summary>Number of row exchanges performed by Factor(). The sign of
         /// the determinant is (−1)^swaps; counting how many entries are out of
         /// place is NOT the parity and would give the wrong sign.</summary>
@@ -172,6 +178,34 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                     _matrix[r * _n + c] = a[r, c];
 
             _factored = false;
+            _luCurrent = false;
+            _failure = SolveFailure.InvalidInput;
+            _failureDetail = "the matrix has not been factored yet";
+            _singularRow = -1;
+        }
+
+        /// <summary>2027-01-21: SetMatrix WITHOUT the finite
+        /// re-validation scan, for callers that have just
+        /// verified finiteness themselves (the engine fused
+        /// stamp check). Assembles _matrix and _lu in the same
+        /// loop so Factor skips its copy. Dimension checks and
+        /// the not-factored state are identical to SetMatrix.</summary>
+        public void SetMatrixTrusted(double[,] a)
+        {
+            if (a == null) throw new ArgumentNullException(nameof(a));
+            if (a.GetLength(0) != _n || a.GetLength(1) != _n)
+                throw new ArgumentException(
+                    "matrix is " + a.GetLength(0) + "x" + a.GetLength(1)
+                    + ", but this solver was built for " + _n + "x" + _n, nameof(a));
+            for (int r = 0; r < _n; r++)
+                for (int c = 0; c < _n; c++)
+                {
+                    double v = a[r, c];
+                    _matrix[r * _n + c] = v;
+                    _lu[r * _n + c] = v;
+                }
+            _factored = false;
+            _luCurrent = true;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "the matrix has not been factored yet";
             _singularRow = -1;
@@ -212,6 +246,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 re.CopyTo(_matrix.AsSpan((row + n) * _n + n, n));
             }
             _factored = false;
+            _luCurrent = false;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "the matrix has not been factored yet";
             _singularRow = -1;
@@ -254,6 +289,7 @@ namespace Enf.OcsFFT.Core.Lab.Solver
                 throw new ArgumentException("entry is not a finite number", nameof(value));
             _matrix[row * _n + col] = value;
             _factored = false;
+            _luCurrent = false;
             _failure = SolveFailure.InvalidInput;
             _failureDetail = "an entry changed after the last factorisation";
             _singularRow = -1;
@@ -285,8 +321,12 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             // A previous factorisation may have permuted rows. Start every
             // factorisation from the caller's original matrix and identity
             // permutation; never factor the previous L/U data or reuse its
-            // pivot order.
-            Array.Copy(_matrix, _lu, _matrix.Length);
+            // pivot order. (2027-01-21: SetMatrixTrusted already
+            // assembled _lu; skip the copy then. _luCurrent is
+            // cleared here because Factor consumes _lu in place.)
+            if (!_luCurrent)
+                Array.Copy(_matrix, _lu, _matrix.Length);
+            _luCurrent = false;
             for (int i = 0; i < _n; i++) _pivot[i] = i;
 
             // scale[i] = max |A[i,j]| over the original row i. Used to decide

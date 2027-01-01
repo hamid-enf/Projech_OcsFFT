@@ -5252,7 +5252,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             // changes still refactor exactly as before.
                             if (stampChkMain == 1)
                             {
-                                _clipLu.SetMatrix(a);
+                                _clipLu.SetMatrixTrusted(a);
                                 try
                                 {
                                     long phFaC = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -5272,7 +5272,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         }
                         else if (stampChkMain == 1)
                         {
-                            lu.SetMatrix(a);
+                            lu.SetMatrixTrusted(a);
                             try
                             {
                                 long phFaM = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -5495,7 +5495,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             // converged linearization repeats its matrix.
                             if (stampChkMarch == 1)
                             {
-                                lu.SetMatrix(a);
+                                lu.SetMatrixTrusted(a);
                                 try
                                 {
                                     long phFaX = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
