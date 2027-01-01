@@ -8484,6 +8484,19 @@ namespace Enf.OcsFFT.App.Views
                     + " gapSamples=" + (_probeSampler == null ? 0L : _probeSampler.GapSamples)
                     + " dropped=" + (_probeSampler == null ? 0L : _probeSampler.Dropped)
                     + " skippedPeriodsLastStep=" + _simEngine.LastStepSkippedPeriods);
+                // Example-sweep verdict (2027-01-05): one RUN_EVAL
+                // line per regulator so a single all-examples log
+                // carries each bench's regulation state at stop.
+                try
+                {
+                    string[] verdicts = _simEngine
+                        .RegulationVerdictLines();
+                    for (int i = 0; i < verdicts.Length; i++)
+                        Enf.OcsFFT.Core.Log.Info("RUN_EVAL run="
+                            + _simActiveRun + " reg=" + i + " "
+                            + verdicts[i]);
+                }
+                catch (System.Exception) { }
             }
             ScopeFeedStop();
             // Round-39: stop the scope too — but only when the session

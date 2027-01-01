@@ -12153,6 +12153,21 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
         }
 
+        /// <summary>Runtime trace witnesses for EVERY regulator
+        /// class (2027-01-05 example-sweep expansion): classes
+        /// 2/3/10 also publish fresh inside their commits; this
+        /// dispatch-level publish (previous commit's values)
+        /// covers linear/inverting/shunt/iso/flyback benches so
+        /// SIMTRACE never reads stale witness fields there.</summary>
+        private void PublishRegWitness(ElReg r)
+        {
+            RegFreqScale = r.FreqScale;
+            RegTripFrac = r.TripFrac;
+            RegDuty = r.Duty;
+            RegIswPeak = r.IswPeak;
+            RegVfb = Volts(r.Adj);
+        }
+
         /// <summary>Round-71: commit the regulator state from
         /// the SOLVED voltages — terminal currents (the
         /// readbacks the thermal law and DeviceDebug judge),
@@ -12182,6 +12197,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     r.SwOn = false; r.IswLast = 0.0; r.IswAvg = 0.0;
                     continue;
                 }
+                PublishRegWitness(r);
                 // Round-72: switching parts commit through the
                 // PWM control law, not the linear readbacks.
                 if (c.RegTopologyClass == 2)
@@ -13104,6 +13120,42 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// and the burn flag, mirroring DiodeDebug. One string tells
         /// whether the gate net floats, the latch never fired, or
         /// DetectBurns executed the part.</summary>
+        /// <summary>Per-regulator stop-of-run verdict data for
+        /// the example sweep (2027-01-05): one line per regulator
+        /// with the raw regulation quantities. Interpretation
+        /// (target bands) lives in the offline log analysis.</summary>
+        public string[] RegulationVerdictLines()
+        {
+            var lines = new List<string>();
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                ElReg r = _regs[i];
+                SchematicComponent c = r.Comp;
+                if (c == null) continue;
+                lines.Add("part=" + c.PartId
+                    + " cls=" + c.RegTopologyClass
+                    + " vout=" + Volts(r.Out).ToString("G5",
+                        CultureInfo.InvariantCulture)
+                    + " vfb=" + Volts(r.Adj).ToString("G5",
+                        CultureInfo.InvariantCulture)
+                    + " regVfbV=" + c.RegVfbV.ToString("G4",
+                        CultureInfo.InvariantCulture)
+                    + " regVoutV=" + c.RegVoutV.ToString("G4",
+                        CultureInfo.InvariantCulture)
+                    + " fscale=" + r.FreqScale.ToString("0.000",
+                        CultureInfo.InvariantCulture)
+                    + " duty=" + r.Duty.ToString("0.000",
+                        CultureInfo.InvariantCulture)
+                    + " tripfrac=" + r.TripFrac.ToString("0.0000",
+                        CultureInfo.InvariantCulture)
+                    + " iswpk=" + r.IswPeak.ToString("0.00",
+                        CultureInfo.InvariantCulture)
+                    + " tripped=" + (r.Tripped ? 1 : 0)
+                    + " burned=" + (c.Burned ? 1 : 0));
+            }
+            return lines.ToArray();
+        }
+
         public string DeviceDebug(string componentId)
         {
             var sb = new System.Text.StringBuilder();
