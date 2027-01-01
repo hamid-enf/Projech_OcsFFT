@@ -1492,6 +1492,17 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             }
             if (br < 0) return false;
+            StampBadWitness(a, n, br, bc, bv, xs, where, hStep);
+            return true;
+        }
+
+        // Witness tail shared by StampNonFinite and the
+        // fused check below (2027-01-21 perf refactor --
+        // extracted verbatim, semantics unchanged).
+        private void StampBadWitness(double[,] a, int n,
+            int br, int bc, double bv, double[] xs,
+            string where, double hStep)
+        {
             _matBadN++;
             _matBadRow = br; _matBadCol = bc; _matBadVal = bv;
             _matBadWhere = where; _matBadH = hStep;
@@ -1523,7 +1534,60 @@ namespace Enf.OcsFFT.Core.PowerLab
                 _matBadFirstDev = BadDeviceScan(br, bc);
             }
             _stampBadPass = true;
-            return true;
+        }
+
+        // 2027-01-21 (perf): ONE scan replacing the
+        // former StampNonFinite + MatrixMatchesPrev pair
+        // at the main/march factor-decision sites (two
+        // O(N^2) scans per pass -> one). Traversal and
+        // witness semantics match StampNonFinite exactly
+        // (b[i] at each row start, first bad cell wins,
+        // Bad outranks Mismatch as the old order
+        // guaranteed); the compare verdict matches
+        // MatrixMatchesPrev (1e-6 tolerance, bit-equal
+        // shortcut) except that a known mismatch no
+        // longer early-exits -- the finite check must
+        // complete. Returns 0 = finite & matches prev
+        // (reuse LU), 1 = finite & differs (refactor),
+        // 2 = non-finite (witness recorded; caller
+        // breaks to the retry ladder / abandons pass).
+        private int FusedStampCheck(double[,] a, double[] b,
+            int total, double[] prev, double[] xs,
+            string where, double hStep)
+        {
+            bool differ = prev == null
+                || prev.Length != total * total;
+            const double eps = 1e-6;
+            for (int r = 0; r < total; r++)
+            {
+                if (b != null && !double.IsFinite(b[r]))
+                {
+                    StampBadWitness(a, total, r, -1, b[r],
+                        xs, where, hStep);
+                    return 2;
+                }
+                int rb = r * total;
+                for (int c = 0; c < total; c++)
+                {
+                    double cur = a[r, c];
+                    if (!double.IsFinite(cur))
+                    {
+                        StampBadWitness(a, total, r, c, cur,
+                            xs, where, hStep);
+                        return 2;
+                    }
+                    if (differ) continue;
+                    double pv = prev[rb + c];
+                    if (cur == pv) continue;
+                    double mag = Math.Abs(cur) > Math.Abs(pv)
+                        ? Math.Abs(cur) : Math.Abs(pv);
+                    double tol = mag * eps;
+                    if (tol < 1e-15) tol = 1e-15;
+                    if (Math.Abs(cur - pv) > tol)
+                        differ = true;
+                }
+            }
+            return differ ? 1 : 0;
         }
 
         /// <summary>R82.11.2: name the device that stamps the bad
@@ -5141,10 +5205,15 @@ namespace Enf.OcsFFT.Core.PowerLab
                         long phStM = phSample ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                         Stamp(a, b, hStep);
                         if (phSample) _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStM;
-                        if (StampNonFinite(a, b, total, x, "main", hStep))
-                            break;   // R82.11.1: contained — route to
-                                     // the retry ladder, do NOT reach
-                                     // DenseLu.SetMatrix with NaN/inf
+                        // 2027-01-21: fused finite+compare --
+                        // chk==2 breaks to the retry ladder
+                        // exactly as the old StampNonFinite-first
+                        // order did (R82.11.1 containment).
+                        int stampChkMain = FusedStampCheck(a, b,
+                            total, hStep != h ? _clipPrev : _matPrev,
+                            x, "main", hStep);
+                        if (stampChkMain == 2)
+                            break;
                         // Round-37: reuse the factorization while the
                         // stamped matrix is bit-identical to the one already
                         // factored. Within one Step h is fixed, so linear,
@@ -5181,7 +5250,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             // compare as the main path; switch toggles,
                             // tempco beyond the tolerance and hStep
                             // changes still refactor exactly as before.
-                            if (!MatrixMatchesClipFactored(a, total))
+                            if (stampChkMain == 1)
                             {
                                 _clipLu.SetMatrix(a);
                                 try
@@ -5201,7 +5270,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             }
                             else LastStepFactorSkips++;
                         }
-                        else if (!MatrixMatchesFactored(a, total))
+                        else if (stampChkMain == 1)
                         {
                             lu.SetMatrix(a);
                             try
@@ -5417,13 +5486,14 @@ namespace Enf.OcsFFT.Core.PowerLab
                                         + " val=" + _matBadVal.ToString("G4", CultureInfo.InvariantCulture)
                                         + " dev=" + _matBadFirstDev);
                             }
-                            if (StampNonFinite(a, b, total, x,
-                                "march", hStep))
+                            int stampChkMarch = FusedStampCheck(a, b,
+                                total, _matPrev, x, "march", hStep);
+                            if (stampChkMarch == 2)
                                 break;   // R82.11.1: abandon this pass;
                                          // the commit gate routes below.
                             // Round-37: same reuse as the main pass — a
                             // converged linearization repeats its matrix.
-                            if (!MatrixMatchesFactored(a, total))
+                            if (stampChkMarch == 1)
                             {
                                 lu.SetMatrix(a);
                                 try
