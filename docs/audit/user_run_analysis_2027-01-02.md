@@ -75,3 +75,17 @@ fscale/TripFrac باید به SIMTRACE اضافه شوند — کار بعدی).
   بدون retry. نامشخص مانده: سهم stamp در برابر factor در هر پاس.
 - قدم بعد (به ترتیب): (۱) زیرفاز تایمرهای March، (۲) فیلد fscale/TripFrac در
   SIMTRACE، (۳) بعد تصمیم P1: ‏Modified Newton/LU-reuse و/یا نیتیو LU.
+
+## ۵) اصلاحات اعمال‌شده پس از این تحلیل (همان روز)
+
+- **کف h زنده بر اساس فرکانس نامی:** در پلن زنده، `hQual` از بزرگ‌ترین
+  `RegFswHz` اسمی رگولاتورهای class 2/3/10 می‌آید (نه از fMax تا‌شده با
+  FreqScale) — مسیر march دقیق و تست‌های خودکار دست‌نخورده ماندند.
+  انتظار: h بنچ MC34063 حدود 2µs شود، FreqScale فرصت بازیابی پیدا کند و
+  AM2 به ~0.49A برگردد (تأیید با ران بعدی کاربر).
+- **زیرفازهای March:** تایمرهای stamp/factor/solve روی هر سه سایت پاس
+  (reuse/main/march + clip) — خروجی در SIMTRACE/SIMTICK با نام `phSub=`.
+- **شاهدهای رگولاتور:** `fscale/trip/duty/iswpk` در SIMTRACE و SIMTICK.
+- **بقایای KCL/KVL:** `resid` (خطای معادله‌ی حل نهایی |Ax−b|) و `residR`
+  (سازگاری قانون شاخه‌ی مقاومت‌ها در نقطه‌ی commit) در هر tick.
+- **ورودی:** `vin=` اولین منبع در SIMTRACE.

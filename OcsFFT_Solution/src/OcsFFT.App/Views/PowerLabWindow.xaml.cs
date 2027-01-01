@@ -9157,7 +9157,7 @@ namespace Enf.OcsFFT.App.Views
                 + " sheet=" + _simSheetName + " "
                 + string.Format(
                 CultureInfo.InvariantCulture,
-                "stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28} skipWhy={29} gaps={30} gapSamples={31} passes={32} retry={33} factor={34} cSkipN={35}",
+                "stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28} skipWhy={29} gaps={30} gapSamples={31} passes={32} retry={33} factor={34} cSkipN={35} fscale={36} trip={37} duty={38} residR={39} phSub={40}/{41}/{42}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
@@ -9175,7 +9175,9 @@ namespace Enf.OcsFFT.App.Views
                 _probeSampler == null ? 0L : _probeSampler.Gaps,
                 _probeSampler == null ? 0L : _probeSampler.GapSamples,
                 eng.LastPassHist, eng.RetryTotalN, eng.FactorCalls,
-                eng.CommitSkipN));
+                eng.CommitSkipN, eng.RegFreqScale, eng.RegTripFrac,
+                eng.RegDuty, eng.LastResidR, eng.PhStampUs,
+                eng.PhFactorUs, eng.PhSolveUs));
         }
 
         // Runtime trace (2027-01-01): per-tick stage evidence from
@@ -9205,18 +9207,26 @@ namespace Enf.OcsFFT.App.Views
             _tracePrevRetry = eng.RetryTotalN;
             _tracePrevFactor = eng.FactorCalls;
             string meterTxt = "-";
+            string vinTxt = "-";
             if (_doc != null && _doc.Sheet != null)
             {
                 for (int ci = 0; ci < _doc.Sheet.Components.Count; ci++)
                 {
                     SchematicComponent mc = _doc.Sheet.Components[ci];
-                    if (mc != null && mc.PartId == "ammeter")
+                    if (mc == null) continue;
+                    if (meterTxt == "-" && mc.PartId == "ammeter")
                     {
                         meterTxt = mc.Id + ":"
                             + mc.MeterMean.ToString("0.000", ic) + "/"
                             + mc.MeterRms.ToString("0.000", ic);
-                        break;
                     }
+                    else if (vinTxt == "-" && mc.PartId == "vsource")
+                    {
+                        double vv = eng.NodeVoltageV(mc.Id + ".pos")
+                            - eng.NodeVoltageV(mc.Id + ".neg");
+                        vinTxt = mc.Id + ":" + vv.ToString("0.00", ic);
+                    }
+                    if (meterTxt != "-" && vinTxt != "-") break;
                 }
             }
             Enf.OcsFFT.Core.Log.Info("SIMTRACE run=" + _simActiveRun
@@ -9245,6 +9255,16 @@ namespace Enf.OcsFFT.App.Views
                 + " gapSamples=" + (_probeSampler == null ? 0L : _probeSampler.GapSamples)
                 + " dropped=" + (_probeSampler == null ? 0L : _probeSampler.Dropped)
                 + " meter=" + meterTxt
+                + " vin=" + vinTxt
+                + " fscale=" + eng.RegFreqScale.ToString("0.00", ic)
+                + " trip=" + eng.RegTripFrac.ToString("0.000", ic)
+                + " duty=" + eng.RegDuty.ToString("0.00", ic)
+                + " iswpk=" + eng.RegIswPeak.ToString("0.00", ic)
+                + " resid=" + eng.LastResid.ToString("E2", ic)
+                + " residR=" + eng.LastResidR.ToString("E2", ic)
+                + " phSub=" + eng.PhStampUs.ToString("F1", ic)
+                + "/" + eng.PhFactorUs.ToString("F1", ic)
+                + "/" + eng.PhSolveUs.ToString("F1", ic)
                 + " simT=" + eng.TimeSeconds.ToString("F4", ic));
         }
 

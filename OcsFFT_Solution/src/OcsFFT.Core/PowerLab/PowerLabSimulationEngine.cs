@@ -158,6 +158,26 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// ("landShort T/12.5", "capAbs=...", "edgeSnap", ...),
         /// empty when the plan ran unclamped.</summary>
         public string LastStepClamp { get; private set; }
+        // Sub-phase split of the last Step (stamp / LU factor /
+        // solve, microseconds per sub-step averaged over every
+        // pass site) — separates stamp diet from LU cost.
+        public double PhStampUs { get; private set; }
+        public double PhFactorUs { get; private set; }
+        public double PhSolveUs { get; private set; }
+        private long _phStampAcc, _phFactorAcc, _phSolveAcc;
+        // Switching-regulator witnesses (last reg commit):
+        // foldback state, trip fraction, duty, peak switch current.
+        public double RegFreqScale { get; private set; }
+        public double RegTripFrac { get; private set; }
+        public double RegDuty { get; private set; }
+        public double RegIswPeak { get; private set; }
+        /// <summary>Honest final-solve residual (Round-49) of the
+        /// last Step — the KCL equation error max |A x - b|.</summary>
+        public double LastResid { get { return _lastResid; } }
+        /// <summary>Resistor stamp-consistency residual (V) of the
+        /// last Step: max over plain resistors of |dv - Iprev*R_eff|
+        /// at the committed point. KVL/branch-law witness.</summary>
+        public double LastResidR { get; private set; }
         private double _lastHLogged;
 
         /// <summary>Thermal sub-step ceiling: ThermalTimeConstantS/10
@@ -4391,8 +4411,29 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // the 4x wall applies.
                     LastStepClamp = "";
                     double fMax = MaxSourceHz();
-                    double hQual = fMax > 0.0
-                        ? 1.0 / (25.0 * fMax)
+                    // 2027-01-02 trace finding: MaxSourceHz folds in
+                    // FreqScale, so a regulator stuck in current-limit
+                    // foldback (FreqScale at its 0.05 floor) loosened
+                    // the LIVE quality floor to h=28.6us > the 25us
+                    // switching period (MC34063 bench: output stuck at
+                    // half voltage, TripFrac recovery in CommitSwReg
+                    // is cycle-time based and needs real cycles).
+                    // The live floor must honour the NOMINAL switching
+                    // frequency. Live plan only — the exact march
+                    // (self-tests) keeps ChooseStep's scaled law.
+                    double fMaxLive = fMax;
+                    for (int riLive = 0; riLive < _regs.Count; riLive++)
+                    {
+                        SchematicComponent rcLive = _regs[riLive].Comp;
+                        if (rcLive != null && !rcLive.Burned
+                            && (rcLive.RegTopologyClass == 2
+                                || rcLive.RegTopologyClass == 3
+                                || rcLive.RegTopologyClass == 10)
+                            && rcLive.RegFswHz > fMaxLive)
+                            fMaxLive = rcLive.RegFswHz;
+                    }
+                    double hQual = fMaxLive > 0.0
+                        ? 1.0 / (25.0 * fMaxLive)
                         : double.PositiveInfinity;
                     double hWall = dtSeconds / (substepCap * 4.0);
                     double hNew = Math.Min(hWall, hQual);
@@ -4685,7 +4726,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                         System.Globalization.CultureInfo.InvariantCulture)
                     + " steps=" + steps.ToString(
                         System.Globalization.CultureInfo.InvariantCulture)
-                    + " clamp=" + (LastStepClamp ?? ""));
+                    + " clamp=" + (LastStepClamp ?? "")
+                    + " fscale=" + RegFreqScale.ToString("0.00",
+                        System.Globalization.CultureInfo.InvariantCulture));
             }
             // Round-46: h belongs to THIS call — the previous
             // factorization is stale; sub-step 0 re-stamps. Switch
@@ -4827,6 +4870,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             var againBuf = _stepAgain;
             _phMainAcc = 0; _phMarchAcc = 0; _phN = 0;
             _phStateAcc = 0; _phBurnAcc = 0; _phProbeAcc = 0;
+            _phStampAcc = 0; _phFactorAcc = 0; _phSolveAcc = 0;
 
             // Round-49 (P4): event-aware stepping — each sub-step
             // clips h to land EXACTLY on the next source/switch edge
@@ -4940,8 +4984,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                             // 1024 sub-steps (tempco drift bound).
                             Array.Clear(b, 0, b.Length);
                             _stampMatrix = false;
+                            long phStR = System.Diagnostics.Stopwatch.GetTimestamp();
                             try { Stamp(a, b, hStep); }
                             finally { _stampMatrix = true; }
+                            _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStR;
                             _stampAge++;
                             LastStepFactorSkips++;
                         }
@@ -4949,7 +4995,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                         {
                         Array.Clear(a, 0, a.Length);
                         Array.Clear(b, 0, b.Length);
+                        long phStM = System.Diagnostics.Stopwatch.GetTimestamp();
                         Stamp(a, b, hStep);
+                        _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStM;
                         if (StampNonFinite(a, b, total, x, "main", hStep))
                             break;   // R82.11.1: contained — route to
                                      // the retry ladder, do NOT reach
@@ -4995,8 +5043,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 _clipLu.SetMatrix(a);
                                 try
                                 {
+                                    long phFaC = System.Diagnostics.Stopwatch.GetTimestamp();
                                     FactorCalls++;
                                     _clipLu.Factor();
+                                    _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaC;
                                 }
                                 catch (SingularMatrixException ex)
                                 {
@@ -5013,8 +5063,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                             lu.SetMatrix(a);
                             try
                             {
+                                long phFaM = System.Diagnostics.Stopwatch.GetTimestamp();
                                 FactorCalls++;
                                 lu.Factor();
+                                _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaM;
                             }
                             catch (SingularMatrixException ex)
                             {
@@ -5044,7 +5096,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 + ") — check for a voltage loop with no resistance";
                             break;
                         }
+                        long phSoM = System.Diagnostics.Stopwatch.GetTimestamp();
                         double[] solved = solver.Solve(b, x);
+                        _phSolveAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phSoM;
                         if (solved == null)
                         {
                             Faulted = true;
@@ -5131,7 +5185,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                             _lastX = x;   // StampBjt linearizes from the fresh solve
                             bool rgDbg = Environment.GetEnvironmentVariable("RG_TRACE") == "1" && _rgTraceN < 60 && TimeSeconds >= _rgT0;
                             if (rgDbg) RgSnapPre();
+                            long phStX = System.Diagnostics.Stopwatch.GetTimestamp();
                             Stamp(a, b, hStep);
+                            _phStampAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phStX;
                             if (rgDbg)
                             {
                                 RgSnapDiff(n, hStep);
@@ -5209,8 +5265,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 lu.SetMatrix(a);
                                 try
                                 {
+                                    long phFaX = System.Diagnostics.Stopwatch.GetTimestamp();
                                     FactorCalls++;
                                     lu.Factor();
+                                    _phFactorAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phFaX;
                                 }
                                 catch (SingularMatrixException)
                                 {
@@ -5238,7 +5296,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 MarchDelta = 1e7;
                                 break;
                             }
+                            long phSoX = System.Diagnostics.Stopwatch.GetTimestamp();
                             double[] again = lu.Solve(b, againBuf);
+                            _phSolveAcc += System.Diagnostics.Stopwatch.GetTimestamp() - phSoX;
                             if (again == null)
                             {
                                 // R82.11.6: march-pass containment.
@@ -5754,6 +5814,21 @@ namespace Enf.OcsFFT.Core.PowerLab
                     }
                 }
             }
+            // Runtime trace: resistor branch-law consistency at
+            // the committed point (plain resistors only — series-L
+            // companions legitimately depart from dv = i*R).
+            LastResidR = 0.0;
+            for (int ri3 = 0; ri3 < _rs.Count; ri3++)
+            {
+                ElR er3 = _rs[ri3];
+                if (er3.LsH > 0.0 || er3.CpF > 0.0 || er3.RelayContact
+                    || er3.Comp == null || er3.Comp.Burned)
+                    continue;
+                double dv3 = Volts(er3.A) - Volts(er3.B);
+                double resid3 = Math.Abs(dv3
+                    - er3.IPrev * ResEffectiveOhm(er3));
+                if (resid3 > LastResidR) LastResidR = resid3;
+            }
             if (_burnPendingH > 0.0)
             {
                 // Flush so a short Step (the self-tests) still runs
@@ -5801,6 +5876,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                 PhStateUs = _phStateAcc * phScale;
                 PhBurnUs = _phBurnAcc * phScale;
                 PhProbeUs = _phProbeAcc * phScale;
+                PhStampUs = _phStampAcc * phScale;
+                PhFactorUs = _phFactorAcc * phScale;
+                PhSolveUs = _phSolveAcc * phScale;
             }
             RecordSample();
         }
@@ -11052,6 +11130,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.CycTrip = false;
                 r.IswPeak = 0.0;
             }
+            // Runtime trace witnesses (foldback diagnosis).
+            RegFreqScale = r.FreqScale;
+            RegTripFrac = r.TripFrac;
+            RegDuty = r.Duty;
+            RegIswPeak = r.IswPeak;
             bool swNext = alive && !r.CycTrip && r.Phase < duty;
             if (swNext && !r.SwOn)
                 r.BlankT = 300e-9;   // R82.10: cover the turn-on spike
@@ -11694,6 +11777,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.Phase -= Math.Floor(r.Phase);
                 r.CycTrip = false;
             }
+            // Runtime trace witnesses (foldback diagnosis).
+            RegFreqScale = r.FreqScale;
+            RegTripFrac = r.TripFrac;
+            RegDuty = r.Duty;
+            RegIswPeak = r.IswPeak;
             bool swNext = alive && !r.CycTrip && r.Phase < duty;
             if (swNext && !r.SwOn)
                 r.BlankT = 300e-9;   // R82.11 (owner bug 2): the class-10
