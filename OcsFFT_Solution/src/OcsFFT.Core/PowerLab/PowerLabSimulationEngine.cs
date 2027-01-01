@@ -772,6 +772,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double StampG;    // output Norton conductance
             public double StampHist; // output Norton history (A)
             public double StampGin;  // input pass conductance (S)
+            public bool StampAffine;
+            public double StampInCoeff, StampAdjCoeff, StampGndCoeff;
+            public double StampOutCoeff, StampConst;
             public double IinLast;   // input current (A, into IN)
             public double IoutLast;  // output current (A, out of OUT)
             public double IadjLast;  // adjust current (A, out of ADJ)
@@ -5058,7 +5061,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (_qs.Count > 0 || _ds.Count > 0 || _ms.Count > 0
                         || _gs.Count > 0 || _ts.Count > 0 || _xs.Count > 0
                         || _ops.Count > 0 || SheetHasIsolatedRegMarch()
-                        || _optos.Count > 0)   // round-82: reg/opto Norton
+                        || _optos.Count > 0 || PositiveAdjustableRegMarch())   // round-82: reg/opto Norton
                         // stamps linearize from the last solve too —
                         // single-shot RG-O read 3.74 V where the march
                         // solves settle at 4.845.
@@ -9892,22 +9895,82 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// drives each wire: a wire fails where it is worst loaded.
         /// A melt opens the wire; the run KEEPS GOING.</summary>
 
-        /// <summary>Round-71: one linear-regulator stamp. The
-        /// part is a pass device IN -> OUT whose output side
-        /// obeys the datasheet law evaluated at the PREVIOUS
-        /// solve (Volts() reads _lastX inside the march — the
-        /// op-amp discipline): target rail from the fixed value
-        /// or the floating reference against the ADJ divider,
-        /// dropout-limited by (Vin - Vseries(I)), current-
-        /// limited (flat or folded), minimum-load raised,
-        /// thermal-shutdown gated. Stamped as a Norton pair on
-        /// OUT (g, ihist) plus the input pass conductance and
-        /// the Iq ground draw; CommitReg integrates the
-        /// headroom memory and the terminal readbacks.</summary>
+        /// <summary>Stamp the selected positive linear-regulator
+        /// target as an affine controlled branch, including the
+        /// equal-and-opposite input-side KCL terms.</summary>
+        private void StampAffineRegBranch(double[,] a, double[] b, ElReg r,
+            double kIn, double kAdj, double kGnd, double kOut, double kConst)
+        {
+            r.StampAffine = true;
+            r.StampInCoeff = kIn; r.StampAdjCoeff = kAdj;
+            r.StampGndCoeff = kGnd; r.StampOutCoeff = kOut;
+            r.StampConst = kConst;
+            r.StampG = -kOut;
+            r.StampHist = kConst + kIn * Volts(r.In)
+                + kAdj * Volts(r.Adj) + kGnd * Volts(r.Gnd);
+            if (!_stampMatrix) return;
+            int inRow = RowOf(r.In), outRow = RowOf(r.Out);
+            int adjRow = RowOf(r.Adj), gndRow = RowOf(r.Gnd);
+            if (inRow >= 0 && outRow >= 0) a[outRow, inRow] -= kIn;
+            if (adjRow >= 0 && outRow >= 0) a[outRow, adjRow] -= kAdj;
+            if (gndRow >= 0 && outRow >= 0) a[outRow, gndRow] -= kGnd;
+            if (outRow >= 0) a[outRow, outRow] -= kOut;
+            AddRhs(b, r.Out, kConst);
+            if (inRow >= 0) a[inRow, inRow] += kIn;
+            if (adjRow >= 0 && inRow >= 0) a[inRow, adjRow] += kAdj;
+            if (gndRow >= 0 && inRow >= 0) a[inRow, gndRow] += kGnd;
+            if (inRow >= 0 && outRow >= 0) a[inRow, outRow] += kOut;
+            AddRhs(b, r.In, -kConst);
+        }
+
+        private double CapacitorCurrentOutOf(int vertex)
+        {
+            if (vertex < 0 || vertex >= _vertices.Count) return 0.0;
+            // Walk the copper graph once, then classify every capacitor
+            // against that single reached set.  Repeating a search for
+            // each terminal is needlessly expensive on high-frequency
+            // benches with many capacitors.
+            bool[] reached = new bool[_vertices.Count];
+            var pending = new Queue<int>();
+            reached[vertex] = true;
+            pending.Enqueue(vertex);
+            while (pending.Count > 0)
+            {
+                int v = pending.Dequeue();
+                for (int wi = 0; wi < _wires.Count; wi++)
+                {
+                    var subs = _wires[wi].Subs;
+                    for (int si = 0; si < subs.Count; si++)
+                    {
+                        int a = subs[si].A, b = subs[si].B;
+                        int next = a == v ? b : (b == v ? a : -1);
+                        if (next < 0 || next >= reached.Length || reached[next])
+                            continue;
+                        reached[next] = true;
+                        pending.Enqueue(next);
+                    }
+                }
+            }
+            double sum = 0.0;
+            for (int i = 0; i < _cs.Count; i++)
+            {
+                ElC c = _cs[i];
+                if (c.Farad <= 0.0) continue;
+                if (c.A >= 0 && c.A < reached.Length && reached[c.A])
+                    sum += c.Iprev;
+                if (c.B >= 0 && c.B < reached.Length && reached[c.B])
+                    sum -= c.Iprev;
+            }
+            return sum;
+        }
+
+        /// <summary>Round-71: stamp one linear regulator using its
+        /// datasheet target, dropout, current-limit and thermal gates.</summary>
         private void StampReg(double[,] a, double[] b, ElReg r, double h)
         {
             SchematicComponent c = r.Comp;
             if (c == null) return;
+            r.StampAffine = false;
             double vin = Volts(r.In);
             double voutPrev = Volts(r.Out);
             double vadj = Volts(r.Adj);
@@ -9970,6 +10033,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 vadj = 2.0 * gndV - vadj;
                 vinG = vin - gndV;
             }
+            if (vinG <= 0.0)
+            {
+                StampRegOff(a, b, r, c, vin, voutPrev, gndV);
+                return;
+            }
             // Absolute-maximum differential puncture: a sustained
             // over-voltage past the datasheet limit kills the
             // silicon (the commit owns the thermal trip; here the
@@ -10012,7 +10080,9 @@ namespace Enf.OcsFFT.Core.PowerLab
             // Norton itself: Iload ≈ max(0, (vtarget-voutPrev)/Rout
             // ...) is circular, so use the committed readback —
             // the state the circuit actually carried.
-            double iload = neg ? Math.Abs(r.IoutLast) : r.IoutLast;
+            double loadEstimate = r.IoutLast;
+            if (!neg) loadEstimate -= CapacitorCurrentOutOf(r.Out);
+            double iload = neg ? Math.Abs(r.IoutLast) : loadEstimate;
             if (iload < 0.0) iload = 0.0;
             // ---- current limit (flat or folded) --------------
             double ilim = c.RegIlimitA > 0.0 ? c.RegIlimitA : 1e9;
@@ -10101,30 +10171,15 @@ namespace Enf.OcsFFT.Core.PowerLab
             // forever (RG-A owner-run 0.0595 V). A ~1 mS slope
             // lets Newton land on the fold manifold in one jump;
             // the branch re-decides on the next pass anyway.
-            // R82.16: the crop must answer the LOAD's demand at the
-            // TARGET, predicted from the committed operating point —
-            // a fixed conductance maps it: i(v) = IoutLast·v/voutPrev.
-            // The old iAtPrev = gOut·(vtgt − voutPrev) measured the
-            // single-shot MAP's climb distance, not a load demand:
-            // every light-load climb tripped it (RG-D's 240/1.5k
-            // divider), the flat ilim companion then solved the
-            // ~14 mS net to ilim/Gload ≈ 185 V (the nodeMx witness),
-            // the deep-reverse gate pinned the pass off, and the
-            // fixture read the mid-descent phase at step 30 — 9.775
-            // in this round's runs, 13.057 (the vceil phase) in the
-            // owner's earlier logs. The faithful replay reproduces
-            // the engine's step-30 state to 2 mV and nodeMx to
-            // 0.1 V (scratch_repl/rgd_replay.py vs rgd_fix.py: with
-            // the prediction the climb converges straight to the
-            // analytic 9.14 V, nodeMx = the 15 V rail, no off-pin).
-            // Shorts keep the crop: their committed point already
-            // carries ilim-class current, so the prediction stays
-            // over the limit at the target (RG-C's fold floor is
-            // bit-identical in the replay).
-            double vRef = voutPrev > 0.1 ? voutPrev : 0.1;
-            double iAtTgt = iload > 0.0 ? iload * vtgt / vRef : 0.0;
-            if (iAtTgt > ilim && voutPrev <= vtgt)
+            // R82.16: select current limit from the companion's own
+            // demand at the current output voltage.  A load-scaled
+            // prediction can choose the wrong branch while an output
+            // capacitor is charging.
+            double iDemand = (1.0 / rout) * (vtgt - voutPrev);
+            bool affineCurrentLimited = false;
+            if (iDemand > ilim && voutPrev <= vtgt)
             {
+                affineCurrentLimited = true;
                 gOut = Math.Min(gOut, 1e-3);
                 iHist = ilim + gOut * voutPrev;
             }
@@ -10147,6 +10202,65 @@ namespace Enf.OcsFFT.Core.PowerLab
                 // to Vin instead of Vin + Vdrop (RG-H2 -11.87).
                 iHist += gr * (vin + 0.7);
             }
+            // For positive linear parts, stamp the selected target as
+            // an affine function of the CURRENT terminal voltages.  The
+            // old Norton history used the previous ADJ voltage and could
+            // oscillate around the dropout ceiling.
+            bool useAffine = !neg && (c.RegTopologyClass == 0 || c.RegTopologyClass == 1);
+            if (useAffine)
+            {
+                bool supplyClamped = false;
+                for (int vi = 0; vi < _vs.Count; vi++)
+                    if (_vs[vi].LimitNow) { supplyClamped = true; break; }
+                bool useCeiling = vtgt == vceil && vrefRail >= vceil;
+                bool useFloor = !useCeiling && vtgt == vfloor;
+                // A current-limit, regulation, or floor companion can have
+                // no input-voltage dependence.  With a clamped ideal source
+                // that leaves its input island without a voltage law, so
+                // use the physical dropout companion for that branch.
+                if (supplyClamped && (affineCurrentLimited || !useCeiling))
+                {
+                    affineCurrentLimited = false;
+                    gOut = 1.0 / rout;
+                    useCeiling = true;
+                    useFloor = false;
+                }
+                double kIn = 0.0, kAdj = 0.0, kGnd = 0.0, kOut = -gOut, kConst = 0.0;
+                if (affineCurrentLimited)
+                {
+                    kConst = ilim + gOut * voutPrev;
+                }
+                else if (useCeiling)
+                {
+                    kIn = gOut;
+                    kConst = -gOut * vdrop;
+                }
+                else if (useFloor)
+                {
+                    if (c.RegTopologyClass == 1)
+                    {
+                        kAdj = gOut;
+                        kConst = -gOut * 0.7;
+                    }
+                    else kGnd = gOut;
+                }
+                else if (c.RegTopologyClass == 1)
+                {
+                    kAdj = gOut;
+                    kConst = gOut * c.RegVrefV;
+                    if (iload < c.RegIminLoadA)
+                        kConst += gOut * (c.RegIminLoadA - iload) * 250.0;
+                }
+                else
+                {
+                    kGnd = gOut;
+                    kConst = gOut * (c.RegVoutV + c.RegVoutTcV
+                        * (c.ThermalTempC - 25.0));
+                }
+                StampAffineRegBranch(a, b, r, kIn, kAdj, kGnd, kOut, kConst);
+            }
+            else
+            {
             // Round-74: un-mirror the history for negative parts
             // (the injection flips sign about the return).
             if (neg) iHist = 2.0 * gOut * gndV - iHist;
@@ -10164,6 +10278,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 if (rOutD >= 0) a[rOutD, rOutD] += gOut;
             }
             AddRhs(b, r.Out, iHist);
+            }
             // Input side: the pass current IS the output
             // current (the Norton above already delivers it);
             // stamping a parallel IN->OUT conductance would
@@ -10338,6 +10453,16 @@ namespace Enf.OcsFFT.Core.PowerLab
                 }
             }
             sb.Append(']');
+        }
+
+        private bool PositiveAdjustableRegMarch()
+        {
+            for (int i = 0; i < _regs.Count; i++)
+            {
+                SchematicComponent c = _regs[i].Comp;
+                if (c != null && c.RegTopologyClass == 1 && !c.RegNegative) return true;
+            }
+            return false;
         }
 
         private bool SheetHasIsolatedRegMarch()
@@ -11701,6 +11826,7 @@ namespace Enf.OcsFFT.Core.PowerLab
         private void StampRegOff(double[,] a, double[] b, ElReg r,
             SchematicComponent c, double vin, double voutPrev, double gndV)
         {
+            r.StampAffine = false;
             r.StampG = 0.0; r.StampHist = 0.0; r.StampGin = 1e-6;
             StampG(a, r.In, r.Out, 1e-6);
             if (c.RegIqA > 0.0)
@@ -11756,6 +11882,10 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double vin = Volts(r.In);
                 double vout = Volts(r.Out);
                 double gndV = Volts(r.Gnd);
+                if (r.StampAffine)
+                    r.StampHist = r.StampConst + r.StampInCoeff * vin
+                        + r.StampAdjCoeff * Volts(r.Adj)
+                        + r.StampGndCoeff * gndV;
                 if (c.Burned || c.FailedShort)
                 {
                     r.IinLast = 0.0; r.IoutLast = 0.0;
