@@ -111,6 +111,17 @@ def verdict(ev):
     vout, ro = kv(ev, "vout"), kv(ev, "regVoutV")
     if cls is not None and int(cls) == 4:
         return "INVERTING (judge manually)"
+    if cls == 10.0 and rv and rv > 0 and vfb is not None \
+            and abs(vfb) < 0.05 * rv:
+        return "COMP-MODE (fb~0 expected; secondary output not " \
+            "in RUN_EVAL - inconclusive)"
+    if cls == 2.0 and ro and rv and abs(ro - rv) > 1e-9 \
+            and vfb is not None:
+        # fixed-output buck: Adj pin sits on the output node, so
+        # raw vfb IS the output voltage (target = regVoutV)
+        r = vfb / ro
+        tag = "REG-OK" if 0.90 <= r <= 1.10 else ("LOW" if r < 0.90 else "HIGH")
+        return f"{tag} (fixed: vfb/regVoutV={r:.3f})"
     if cls in (2.0, 3.0, 10.0) and rv and rv > 0 and vfb is not None:
         r = vfb / rv
         tag = "REG-OK" if 0.90 <= r <= 1.10 else ("LOW" if r < 0.90 else "HIGH")

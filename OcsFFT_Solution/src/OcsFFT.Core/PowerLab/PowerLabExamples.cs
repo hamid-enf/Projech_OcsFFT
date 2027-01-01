@@ -2844,8 +2844,13 @@ namespace Enf.OcsFFT.Core.PowerLab
             // column.  The catch-diode lead stays to the right of that
             // column instead of crossing the feedback sense wire.
             WireM(sheet, u1, "fb", rfb1, "2", 18, -14, 18, -6, 33, -6, 33, -3);
-            Fat(WireM(sheet, u1, "sw", d1, "K", 27, -14), 100.0);
-            Fat(WireM(sheet, d1, "A", am2, "1", 29, -5, 29, -14), 100.0);
+            // 2027-01-05 sweep: the catch diode was wired
+            // backwards for a boost (K at SW, A at OUT — the buck
+            // pattern copied over): no charge path existed, FB
+            // stayed 0 and duty wound to the 0.92 ceiling. Boost
+            // needs A at SW, K at OUT.
+            Fat(WireM(sheet, u1, "sw", d1, "A", 27, -14), 100.0);
+            Fat(WireM(sheet, d1, "K", am2, "1", 29, -5, 29, -14), 100.0);
             Fat(WireM(sheet, am2, "2", rload, "1", 45, -14), 60.0);
             Fat(WireM(sheet, am2, "2", cout, "1", 45, -14), 60.0);
             Fat(WireM(sheet, cout, "2", g5, "g", 45, 0, 42, 0), 60.0);
@@ -2930,6 +2935,13 @@ namespace Enf.OcsFFT.Core.PowerLab
             SchematicComponent cbulk = sheet.AddComponent("cap-pol", 38, -10);
             cbulk.Rotation = 90;
             cbulk.Value = "47u";
+            // 2027-01-05 sweep: the bulk cap sits on rectified
+            // 230 VAC (~325 Vpk) but carried the 50 V default
+            // rating — the puncture law (Engine cap loop,
+            // |dv| > RatedVoltageV) failed it short at t=1.4 ms
+            // in every run. A 400 V specimen is the part this
+            // bench actually uses.
+            cbulk.RatedVoltageV = 400.0;
             SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 54, -13);
             SchematicComponent q1 = sheet.AddComponent("nmos", 70, -16);
             SchematicComponent rsense = sheet.AddComponent("resistor", 70, -6);
