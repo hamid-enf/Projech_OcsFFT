@@ -868,6 +868,18 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double DiagFallVd;
             public double DiagFallVdl;
             public double DiagFallVa;
+            // 2027-01-14: capture-split v2 (fh=/fkx=/fdi=/fgs=/
+            // fgj=/fsp=/fmvd=/fcv= orow=/arow= on bdiag).
+            public double DiagFallH;
+            public double DiagFallKx;
+            public double DiagFallDi;
+            public double DiagFallGs;
+            public double DiagFallGj;
+            public double DiagFallSp;
+            public double DiagFallMvd;
+            public double DiagFallCv;
+            public int DiagFallOr;
+            public int DiagFallAr;
             public double DiagFallIl;
             public int DiagFallMt;
             public bool DiagPrevOn;
@@ -1073,6 +1085,12 @@ namespace Enf.OcsFFT.Core.PowerLab
             public double LastVd;
             public double LastIsat;
             public double LastNv;
+            // 2027-01-14: capture-split v2 witness -- last stamp's
+            // cap-companion conductance + the Vprev it consumed +
+            // the main-solve junction voltage (pre-march stash).
+            public double LastGj;
+            public double StampVprev;
+            public double LastMainVd;
             public double LastBv;
             public double LastGleak;
             public double LastI;
@@ -5183,6 +5201,18 @@ namespace Enf.OcsFFT.Core.PowerLab
                             _regs[ri2].DiagMainVsw = rrow >= 0
                                 && rrow < solved.Length
                                 ? solved[rrow] : 0.0;
+                        }
+                        // 2027-01-14: same stash for the diode
+                        // junction voltage (vd at the main solve).
+                        for (int di3 = 0; di3 < _ds.Count; di3++)
+                        {
+                            int ra3 = RowOf(_ds[di3].A);
+                            int rk3 = RowOf(_ds[di3].K);
+                            double va3 = ra3 >= 0 && ra3 < solved.Length
+                                ? solved[ra3] : 0.0;
+                            double vk3 = rk3 >= 0 && rk3 < solved.Length
+                                ? solved[rk3] : 0.0;
+                            _ds[di3].LastMainVd = va3 - vk3;
                         }
                         // CC clamp: at most four re-solves (sources
                         // interact; in practice one pass settles it).
@@ -9546,6 +9576,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             d.LastNv = nv;
             d.LastBv = bv;
             d.LastGleak = gleak;
+            d.LastGj = gj;
+            d.StampVprev = d.Vprev;
             d.LastI = i;
             d.LastG = g;
             d.LastRegion = region;
@@ -11467,6 +11499,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.DiagFallVd = 0.0;
                 r.DiagFallVdl = 0.0;
                 r.DiagFallVa = 0.0;
+                r.DiagFallH = h;
+                r.DiagFallOr = RowOf(r.Out);
+                r.DiagFallKx = double.NaN;
+                r.DiagFallCv = double.NaN;
+                ElD capD = null;
                 double capOff = -1.0;
                 for (int di2 = 0; di2 < _ds.Count; di2++)
                 {
@@ -11476,9 +11513,46 @@ namespace Enf.OcsFFT.Core.PowerLab
                     if (off2 > capOff)
                     {
                         capOff = off2;
+                        capD = dd2;
                         r.DiagFallVd = vd2;
                         r.DiagFallVdl = dd2.VdLin;
                         r.DiagFallVa = Volts(dd2.A);
+                    }
+                }
+                // 2027-01-14: capture-split v2 -- the capture
+                // piece's h, the external-cathode volts behind
+                // the bulk-Rs element, the committed branch
+                // current + stamp conductance, the Vprev the
+                // last stamp consumed, the main-solve vd, and
+                // the output-cap history behind the cathode.
+                if (capD != null)
+                {
+                    r.DiagFallAr = RowOf(capD.A);
+                    r.DiagFallDi = capD.IfLast;
+                    r.DiagFallGs = capD.GStamp;
+                    r.DiagFallGj = capD.LastGj;
+                    r.DiagFallSp = capD.StampVprev;
+                    r.DiagFallMvd = capD.LastMainVd;
+                    int vKx = -1;
+                    for (int ri3 = 0; ri3 < _rs.Count; ri3++)
+                    {
+                        if (_rs[ri3].A == capD.K)
+                        {
+                            vKx = _rs[ri3].B;
+                            r.DiagFallKx = Volts(vKx);
+                            break;
+                        }
+                    }
+                    if (vKx >= 0)
+                    {
+                        for (int ci3 = 0; ci3 < _cs.Count; ci3++)
+                        {
+                            if (_cs[ci3].A == vKx || _cs[ci3].B == vKx)
+                            {
+                                r.DiagFallCv = _cs[ci3].Vprev;
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -11747,7 +11821,27 @@ namespace Enf.OcsFFT.Core.PowerLab
                     + " fmv=" + r.DiagMainVsw.ToString("F2",
                         CultureInfo.InvariantCulture)
                     + " fmd=" + MarchDelta.ToString("G3",
-                        CultureInfo.InvariantCulture);
+                        CultureInfo.InvariantCulture)
+                    + " fh=" + r.DiagFallH.ToString("E2",
+                        CultureInfo.InvariantCulture)
+                    + " fkx=" + (double.IsNaN(r.DiagFallKx) ? "nan"
+                        : r.DiagFallKx.ToString("F2",
+                        CultureInfo.InvariantCulture))
+                    + " fdi=" + r.DiagFallDi.ToString("G4",
+                        CultureInfo.InvariantCulture)
+                    + " fgs=" + r.DiagFallGs.ToString("G4",
+                        CultureInfo.InvariantCulture)
+                    + " fgj=" + r.DiagFallGj.ToString("G4",
+                        CultureInfo.InvariantCulture)
+                    + " fsp=" + r.DiagFallSp.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " fmvd=" + r.DiagFallMvd.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " fcv=" + (double.IsNaN(r.DiagFallCv) ? "nan"
+                        : r.DiagFallCv.ToString("F2",
+                        CultureInfo.InvariantCulture))
+                    + " orow=" + r.DiagFallOr
+                    + " arow=" + r.DiagFallAr;
                 r.DiagMxVsw = 0.0;
                 r.DiagMxIl = double.NaN;
                 r.DiagMxMt = 0;
