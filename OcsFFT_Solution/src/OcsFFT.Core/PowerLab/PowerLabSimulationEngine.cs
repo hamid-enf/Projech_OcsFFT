@@ -1361,8 +1361,8 @@ namespace Enf.OcsFFT.Core.PowerLab
             = Environment.GetEnvironmentVariable("RG_FTRACE") == "1";
         private bool _rgNocolOn
             = Environment.GetEnvironmentVariable("RG_NOCOL") == "1";
-        private bool _rgRowLk
-            = Environment.GetEnvironmentVariable("RG_ROW") == "lk";
+        private string _rgRowEnv
+            = Environment.GetEnvironmentVariable("RG_ROW");
 
         private void RefreshRgEnv()
         {
@@ -1370,7 +1370,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             _rgKclOn = Environment.GetEnvironmentVariable("RG_KCL") == "1";
             _rgFtraceOn = Environment.GetEnvironmentVariable("RG_FTRACE") == "1";
             _rgNocolOn = Environment.GetEnvironmentVariable("RG_NOCOL") == "1";
-            _rgRowLk = Environment.GetEnvironmentVariable("RG_ROW") == "lk";
+            _rgRowEnv = Environment.GetEnvironmentVariable("RG_ROW");
         }
         private int _marchBadN;
         private double _marchMaxD;
@@ -5327,7 +5327,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             {
                                 RgSnapDiff(n, hStep);
                                 RgDiffMatrix(a, b, total, n, hStep);
-                                if (_rgRowLk)
+                                if (_rgRowEnv == "lk")
                                 {
                                     for (int rk = 0; rk < total; rk++)
                                     {
@@ -5341,9 +5341,9 @@ namespace Enf.OcsFFT.Core.PowerLab
                                         Console.Error.WriteLine(sql.ToString());
                                     }
                                 }
-                                else if (!string.IsNullOrEmpty(rowEnv))
+                                else if (!string.IsNullOrEmpty(_rgRowEnv))
                                 {
-                                    int rrq = int.Parse(rowEnv, CultureInfo.InvariantCulture);
+                                    int rrq = int.Parse(_rgRowEnv, CultureInfo.InvariantCulture);
                                     // dump several rows in ONE run (same noise seed)
                                     if (rrq < 0)
                                     {
