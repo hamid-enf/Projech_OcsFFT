@@ -1174,6 +1174,10 @@ namespace Enf.OcsFFT.Core.PowerLab
         private int _skipM;
         private double _skipT;
         private double _skipTspan;
+        // 2027-01-20: within-3% snap candidate from the last
+        // SkipArm stride search (first-arm bootstrap; consumed
+        // by Step, which replans h/steps and re-arms).
+        private double _skipSnapH;
         private int _skipAccN;
         private long _skipReplayLeft;
         private int _skipSnapBurnPend;
@@ -4882,6 +4886,31 @@ namespace Enf.OcsFFT.Core.PowerLab
             // eligibility law + stride live in SkipArm; disarmed
             // costs one boolean test per sub-step).
             SkipArm(dtSeconds, h, steps, allowCycleSkip);
+            // 2027-01-20 (audit R17 first-arm bootstrap): if
+            // the stride search missed the exact grid but found
+            // a within-3% snap candidate, replan h/steps onto
+            // it (same guards as the Round-63.3 sticky snap)
+            // and re-arm. From then on the sticky snap keeps
+            // the plan on-grid; SkipDrift still judges every
+            // jump, so a settling loop is marched, never jumped.
+            if (allowCycleSkip && LastSkipDenyReason == 1
+                && _skipSnapH > 0.0)
+            {
+                double hSnap = _skipSnapH;
+                _skipSnapH = 0.0;
+                long snapped = (long)Math.Round(dtSeconds / hSnap);
+                if (snapped >= 1024
+                    && snapped <= steps * 1.05 + 1024
+                    && snapped <= int.MaxValue)
+                {
+                    steps = (int)snapped;
+                    h = hSnap;
+                    LastStepH = h;
+                    LastStepSubsteps = steps;
+                    SkipArm(dtSeconds, h, steps, allowCycleSkip,
+                        false);
+                }
+            }
 
             // Round-59: snapshot the Johnson scale sqrt(2kT/R) for
             // every resistor — the stamp then needs only the one
@@ -16138,7 +16167,7 @@ for (int i = 0; i < _ls.Count; i++)
         /// law), no already-hot wire (melt timing belongs to the
         /// marched cadence).</summary>
         private void SkipArm(double dtReq, double hPlan, int stepsPlan,
-            bool allow)
+            bool allow, bool countStickyMiss = true)
         {
             _skipArmed = false;
             LastStepCycleSkipArmed = false;
@@ -16147,21 +16176,27 @@ for (int i = 0; i < _ls.Count; i++)
             _skipHasSnap = false;
             _skipSpanCount = 0;
             _skipSpanInvalid = false;
+            _skipSnapH = 0.0;
             // Round-63.3 sticky accounting: a Step that armed
             // but never jumped counts a miss (3 misses or a
-            // frequency change drop the sticky mode).
-            if (_skipSticky)
+            // frequency change drop the sticky mode). The
+            // re-arm after a bootstrap snap in Step passes
+            // countStickyMiss=false so one Step counts once.
+            if (countStickyMiss)
             {
-                if (_skipJumpedLastStep) _skipMiss = 0;
-                else if (++_skipMiss >= 3)
+                if (_skipSticky)
                 {
-                    _skipSticky = false;
-                    _skipStickySpan = 0.0;
-                    _skipStickyFreq = 0.0;
-                    _skipMiss = 0;
+                    if (_skipJumpedLastStep) _skipMiss = 0;
+                    else if (++_skipMiss >= 3)
+                    {
+                        _skipSticky = false;
+                        _skipStickySpan = 0.0;
+                        _skipStickyFreq = 0.0;
+                        _skipMiss = 0;
+                    }
                 }
+                _skipJumpedLastStep = false;
             }
-            _skipJumpedLastStep = false;
             // Round-66: the cycle-skip snapshot predates the
             // latch/filament state — a skipped span cannot carry
             // a TRIAC latch, a DIAC discharge train, an IGBT
@@ -16366,6 +16401,22 @@ for (int i = 0; i < _ls.Count; i++)
                 if (err <= 1e-9 * m * period)
                 {
                     strideL = (int)cand; strideM = m; break;
+                }
+                // 2027-01-20 (audit R17 bootstrap): the refit
+                // plan (h = dt/steps) lands within ~half a
+                // sub-step of the period grid, never within
+                // 1e-9 -- so without a sticky span the skip
+                // could never arm on its first Step. Remember
+                // the first within-3% snap candidate (same
+                // band as the Round-63.3 sticky snap); Step
+                // replans onto it and re-arms. Exact-grid hits
+                // above keep priority.
+                if (_skipSnapH == 0.0)
+                {
+                    double hSnap = m * period / cand;
+                    if (hSnap > 0.0
+                        && Math.Abs(hSnap - hPlan) <= hPlan * 0.03)
+                        _skipSnapH = hSnap;
                 }
             }
             if (strideL == 0)
