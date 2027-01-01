@@ -7881,7 +7881,16 @@ namespace Enf.OcsFFT.App.Views
                     ? "open" : "closed")
                 + " cap="
                 + PowerLabSimulationEngine.MaxSubstepsPerStep
-                    .ToString(CultureInfo.InvariantCulture));
+                    .ToString(CultureInfo.InvariantCulture)
+                + " rows=" + (_simEngine == null ? 0 : _simEngine.MatrixRows)
+                + " probeFs=" + (_probeSampler == null ? 0.0 : _probeSampler.Fs).ToString(
+                    CultureInfo.InvariantCulture)
+                + " cpus=" + System.Environment.ProcessorCount
+                + " trace=" + (_traceFull ? "full" : "auto"));
+            _simStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            _simMaxStepMs = 0.0;
+            _tracePrevRetry = _simEngine == null ? 0 : _simEngine.RetryTotalN;
+            _tracePrevFactor = _simEngine == null ? 0 : _simEngine.FactorCalls;
         }
 
         /// <summary>Keep an unguarded hub run alive while the bench
@@ -8451,10 +8460,30 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_simEngine != null)
             {
+                // RUN_END truth line: wall-honest ratio and the
+                // lifetime counters, whatever ended the run.
+                double runWall = _simStartTs == 0 ? 0.0
+                    : (System.Diagnostics.Stopwatch.GetTimestamp()
+                        - _simStartTs)
+                    / (double)System.Diagnostics.Stopwatch.Frequency;
                 Enf.OcsFFT.Core.Log.Info("SIM stop run=" + _simActiveRun
                     + " sheet=" + _simSheetName + " t="
                     + _simEngine.TimeSeconds.ToString("0.######",
-                        CultureInfo.InvariantCulture));
+                        CultureInfo.InvariantCulture)
+                    + " wall_s=" + runWall.ToString("F2",
+                        CultureInfo.InvariantCulture)
+                    + " ratio_rt=" + (runWall > 0
+                        ? (_simEngine.TimeSeconds / runWall).ToString("F4",
+                            CultureInfo.InvariantCulture) : "-")
+                    + " maxStepMs=" + _simMaxStepMs.ToString("F1",
+                        CultureInfo.InvariantCulture)
+                    + " retry=" + _simEngine.RetryTotalN
+                    + " factor=" + _simEngine.FactorCalls
+                    + " cSkipN=" + _simEngine.CommitSkipN
+                    + " gaps=" + (_probeSampler == null ? 0L : _probeSampler.Gaps)
+                    + " gapSamples=" + (_probeSampler == null ? 0L : _probeSampler.GapSamples)
+                    + " dropped=" + (_probeSampler == null ? 0L : _probeSampler.Dropped)
+                    + " skippedPeriodsLastStep=" + _simEngine.LastStepSkippedPeriods);
             }
             ScopeFeedStop();
             // Round-39: stop the scope too — but only when the session
@@ -8825,6 +8854,7 @@ namespace Enf.OcsFFT.App.Views
                             / (double)System.Diagnostics.Stopwatch
                                 .Frequency * 1000.0;
                         LogSimTick(elapsed, simT0, eng);
+                        LogSimTickTrace(elapsed, simT0, eng);
                     }
                     // Queues are worker-owned during the run (the UI
                     // never pops them): drain here, apply side effects
@@ -9054,6 +9084,18 @@ namespace Enf.OcsFFT.App.Views
         // requested-dt health index.
         private long _simTickLogAt;
         private int _simTickGc0;
+        // Runtime trace (2027-01-01, owner's demand: realtime
+        // stage logging, not one census line). SIMTRACE publishes
+        // per worker tick (rate-limited, POWERLAB_TRACE=full for
+        // every tick); _simStartTs/_simMaxStepMs feed RUN_END.
+        private long _traceLastTs;
+        private long _tracePrevRetry;
+        private long _tracePrevFactor;
+        private long _simStartTs;
+        private double _simMaxStepMs;
+        private static readonly bool _traceFull =
+            System.Environment.GetEnvironmentVariable(
+                "POWERLAB_TRACE") == "full";
         // Round-54e (P6): gap decomposition — feed = ScopeFeedTick
         // on the worker, ui = the SimTickUi half (previous tick, it
         // runs after the log line is written).
@@ -9071,6 +9113,7 @@ namespace Enf.OcsFFT.App.Views
         private void LogSimTick(double elapsed, double simT0,
             PowerLabSimulationEngine eng)
         {
+            _simMaxStepMs = Math.Max(_simMaxStepMs, eng.LastStepMs);
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_simTickLogAt != 0
                 && now - _simTickLogAt
@@ -9114,7 +9157,7 @@ namespace Enf.OcsFFT.App.Views
                 + " sheet=" + _simSheetName + " "
                 + string.Format(
                 CultureInfo.InvariantCulture,
-                "stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28} skipWhy={29} gaps={30} gapSamples={31}",
+                "stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28} skipWhy={29} gaps={30} gapSamples={31} passes={32} retry={33} factor={34} cSkipN={35}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
@@ -9130,7 +9173,77 @@ namespace Enf.OcsFFT.App.Views
                 _simLagS, _simBoost, eng.LastStepSkippedPeriods,
                 eng.LastSkipDenyReason,
                 _probeSampler == null ? 0L : _probeSampler.Gaps,
-                _probeSampler == null ? 0L : _probeSampler.GapSamples));
+                _probeSampler == null ? 0L : _probeSampler.GapSamples,
+                eng.LastPassHist, eng.RetryTotalN, eng.FactorCalls,
+                eng.CommitSkipN));
+        }
+
+        // Runtime trace (2027-01-01): per-tick stage evidence from
+        // the worker, rate-limited so logging itself never becomes
+        // the bottleneck: every tick under POWERLAB_TRACE=full,
+        // otherwise at most 10/s — and slow ticks (>=50 ms, the
+        // ones that freeze/jump) always pass at up to 50/s.
+        // Skipped ticks accumulate into the retry/factor deltas.
+        private void LogSimTickTrace(double elapsed, double simT0,
+            PowerLabSimulationEngine eng)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            double sinceMs = _traceLastTs == 0 ? 1e9
+                : (now - _traceLastTs) * 1000.0
+                    / System.Diagnostics.Stopwatch.Frequency;
+            bool slow = eng.LastStepMs >= 50.0;
+            if (!_traceFull && !slow && sinceMs < 100.0) return;
+            if (!_traceFull && slow && sinceMs < 20.0) return;
+            _traceLastTs = now;
+            _simMaxStepMs = Math.Max(_simMaxStepMs, eng.LastStepMs);
+            var ic = CultureInfo.InvariantCulture;
+            double adv = eng.TimeSeconds - simT0;
+            long retryD = eng.RetryTotalN - _tracePrevRetry;
+            long factorD = eng.FactorCalls - _tracePrevFactor;
+            _tracePrevRetry = eng.RetryTotalN;
+            _tracePrevFactor = eng.FactorCalls;
+            string meterTxt = "-";
+            if (_doc != null && _doc.Sheet != null)
+            {
+                for (int ci = 0; ci < _doc.Sheet.Components.Count; ci++)
+                {
+                    SchematicComponent mc = _doc.Sheet.Components[ci];
+                    if (mc != null && mc.PartId == "ammeter")
+                    {
+                        meterTxt = mc.Id + ":"
+                            + mc.MeterMean.ToString("0.000", ic) + "/"
+                            + mc.MeterRms.ToString("0.000", ic);
+                        break;
+                    }
+                }
+            }
+            Enf.OcsFFT.Core.Log.Info("SIMTRACE run=" + _simActiveRun
+                + " stepMs=" + eng.LastStepMs.ToString("F1", ic)
+                + " dtReq=" + _simLastDtReq.ToString("E3", ic)
+                + " adv=" + adv.ToString("E3", ic)
+                + " wrTick=" + (elapsed > 0 ? adv / elapsed : 0.0).ToString("F3", ic)
+                + " h=" + eng.LastStepH.ToString("E2", ic)
+                + " clamp=" + (eng.LastStepClamp ?? "")
+                + " sub=" + eng.LastStepDone + "/" + eng.LastStepSubsteps
+                + " passes=" + (eng.LastPassHist ?? "")
+                + " retryD=" + retryD
+                + " factorD=" + factorD
+                + " cSkipN=" + eng.CommitSkipN
+                + " ph=" + eng.PhMainUs.ToString("F1", ic)
+                + "/" + eng.PhMarchUs.ToString("F1", ic)
+                + "/" + eng.PhStateUs.ToString("F1", ic)
+                + "/" + eng.PhBurnUs.ToString("F1", ic)
+                + "/" + eng.PhProbeUs.ToString("F1", ic)
+                + " feedMs=" + _feedMs.ToString("F1", ic)
+                + " lag=" + _simLagS.ToString("F3", ic)
+                + " boost=" + _simBoost.ToString("F2", ic)
+                + " skipCyc=" + eng.LastStepSkippedPeriods
+                + " skipWhy=" + eng.LastSkipDenyReason
+                + " gaps=" + (_probeSampler == null ? 0L : _probeSampler.Gaps)
+                + " gapSamples=" + (_probeSampler == null ? 0L : _probeSampler.GapSamples)
+                + " dropped=" + (_probeSampler == null ? 0L : _probeSampler.Dropped)
+                + " meter=" + meterTxt
+                + " simT=" + eng.TimeSeconds.ToString("F4", ic));
         }
 
         // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====

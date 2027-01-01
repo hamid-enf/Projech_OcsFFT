@@ -140,6 +140,25 @@ namespace Enf.OcsFFT.Core.PowerLab
         /// <summary>Round-38: sub-step factorizations the matrix-reuse
         /// compare skipped this Step (SIMTICK's skip= field).</summary>
         public int LastStepFactorSkips { get; private set; }
+        // Runtime trace (2027-01-01, owner's logging demand):
+        // per-STEP aggregates banked by counters in the hot loop
+        // (never a log line per sub-step — that would itself
+        // become the freeze). The window publishes them every
+        // tick / every second; transitions log immediately.
+        /// <summary>March-pass histogram of the last Step, final
+        /// iteration count per committed piece: "1:3200,2:500,14:9"
+        /// (bucket 15 = 14+ / exhausted). The 14-pass tail is the
+        /// LM2576 cost signature; empty until the first Step.</summary>
+        public string LastPassHist { get; private set; }
+        private readonly int[] _passHist = new int[16];
+        /// <summary>Lifetime LU Factor() calls (all call sites).</summary>
+        public long FactorCalls { get; private set; }
+        /// <summary>Terse clamp witness of the last Step: why the
+        /// granted dt/h differs from the pure physics plan
+        /// ("landShort T/12.5", "capAbs=...", "edgeSnap", ...),
+        /// empty when the plan ran unclamped.</summary>
+        public string LastStepClamp { get; private set; }
+        private double _lastHLogged;
 
         /// <summary>Thermal sub-step ceiling: ThermalTimeConstantS/10
         /// — keeps the explicit thermal Euler both stable and accurate
@@ -4370,6 +4389,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // A DC bench (fMax = 0) keeps today's behavior
                     // exactly: the quality bound is +inf and only
                     // the 4x wall applies.
+                    LastStepClamp = "";
                     double fMax = MaxSourceHz();
                     double hQual = fMax > 0.0
                         ? 1.0 / (25.0 * fMax)
@@ -4493,6 +4513,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                         hNew = dtSeconds / capAbs;
                         stepsTry = capAbs;
+                        LastStepClamp = "capAbsStretch";
                     }
                     // Round-60 (1 MHz program, owner evidence): the
                     // capAbs stretch above silently broke the Round-45
@@ -4531,6 +4552,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     {
                         hNew = hQual * 2.0;
                         dtSeconds = stepsTry * hNew;
+                        LastStepClamp = "landShort_T12.5";
                     }
                     // Round-53c (the ~400 kHz edge): the ceiling may
                     // stretch h past 2/3 of the fastest source's
@@ -4593,6 +4615,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             {
                                 stepsTry = stepsSnap;
                                 hNew = dtSeconds / stepsTry;
+                                LastStepClamp = "edgeSnap";
                             }
                         }
                     }
@@ -4645,6 +4668,25 @@ namespace Enf.OcsFFT.Core.PowerLab
             LastStepSubsteps = steps;
             LastStepDone = 0;
             LastStepFactorSkips = 0;
+            // Runtime trace: H_DECIDE logs only when the planned
+            // step CHANGES (>1%) — the moment a bench's physics
+            // regime changes mid-run (the LM2576 h-lock at
+            // T/12.5 vs the loosened MC34063 h), not per Step.
+            if (_lastHLogged <= 0.0
+                || Math.Abs(h - _lastHLogged)
+                    > 0.01 * Math.Max(_lastHLogged, h))
+            {
+                _lastHLogged = h;
+                Log.Info("H_DECIDE t=" + TimeSeconds.ToString("0.######",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " h=" + h.ToString("E3",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " dt=" + dtSeconds.ToString("E3",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " steps=" + steps.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " clamp=" + (LastStepClamp ?? ""));
+            }
             // Round-46: h belongs to THIS call — the previous
             // factorization is stale; sub-step 0 re-stamps. Switch
             // sheets used to opt out of the fast path entirely;
@@ -4953,6 +4995,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 _clipLu.SetMatrix(a);
                                 try
                                 {
+                                    FactorCalls++;
                                     _clipLu.Factor();
                                 }
                                 catch (SingularMatrixException ex)
@@ -4970,6 +5013,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                             lu.SetMatrix(a);
                             try
                             {
+                                FactorCalls++;
                                 lu.Factor();
                             }
                             catch (SingularMatrixException ex)
@@ -5165,6 +5209,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 lu.SetMatrix(a);
                                 try
                                 {
+                                    FactorCalls++;
                                     lu.Factor();
                                 }
                                 catch (SingularMatrixException)
@@ -5486,6 +5531,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                     // on it would freeze SW-A.
                     if (MarchDelta < 1e-5)
                     {
+                        { int pbH = MarchIters; if (pbH < 0) pbH = 0; if (pbH > 15) pbH = 15; _passHist[pbH]++; }
                         CommitHistory(x, hStep);
                         AdvanceThermal(hStep);
                         AdvanceComponentThermals(hStep);
@@ -5531,6 +5577,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                         // retry ladder lands next.
                         for (int k = 0; k < total; k++)
                             _stepDamp[k] = 0.5 * (_stepPrev[k] + x[k]);
+                        { int pbH = MarchIters; if (pbH < 0) pbH = 0; if (pbH > 15) pbH = 15; _passHist[pbH]++; }
                         CommitHistory(_stepDamp, hStep);
                         AdvanceThermal(hStep);
                         AdvanceComponentThermals(hStep);
@@ -5558,6 +5605,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                 {
                     // R82.11: the piece guard exhausted (12 attempts)
                     // — cover the remaining span honestly and move on.
+                    _passHist[15]++;
                     CommitHistory(x, spanLeft);
                     XfmrRestore(walkSnap);   // R82.11.8: flux continuity
                     advTotal += spanLeft;
@@ -5727,6 +5775,23 @@ namespace Enf.OcsFFT.Core.PowerLab
             LastStepMs = diagWatch.Elapsed.TotalMilliseconds;
             LastStepMarchMs = Math.Max(0.0,
                 LastStepMs - _replayMsAcc);
+            // Runtime trace: publish + clear the pass histogram
+            // (one small string per Step, never per sub-step).
+            {
+                var sbH = new System.Text.StringBuilder();
+                for (int pbI = 0; pbI < _passHist.Length; pbI++)
+                {
+                    if (_passHist[pbI] <= 0) continue;
+                    if (sbH.Length > 0) sbH.Append(',');
+                    sbH.Append(pbI >= 15 ? "14+" : pbI.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture));
+                    sbH.Append(':');
+                    sbH.Append(_passHist[pbI].ToString(
+                        System.Globalization.CultureInfo.InvariantCulture));
+                }
+                LastPassHist = sbH.ToString();
+                Array.Clear(_passHist, 0, _passHist.Length);
+            }
             {
                 long phN = _phN > 0 ? _phN : 1;
                 double phScale = 1e6
@@ -5838,7 +5903,7 @@ namespace Enf.OcsFFT.Core.PowerLab
             if (rb >= 0) inj[map[rb]] -= 1.0;
             var lu = new DenseLu(m);
             lu.SetMatrix(g);
-            try { lu.Factor(); }
+            try { FactorCalls++; lu.Factor(); }
             catch (SingularMatrixException) { return double.PositiveInfinity; }
             if (!lu.IsFactored || lu.Failure != SolveFailure.None)
                 return double.PositiveInfinity;
@@ -16236,6 +16301,22 @@ for (int i = 0; i < _ls.Count; i++)
                     sv3 = Volts(_chProbes[2].A) - Volts(_chProbes[2].B);
                 psSkip.ReArm(TimeSeconds, sv1, sv2, sv3);
             }
+            // Runtime trace: every jump is an event line (t0,
+            // delta, spans/periods skipped, plan h, sticky).
+            Log.Info("SKIP_JUMP t=" + (TimeSeconds - delta).ToString(
+                    "0.######",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " deltaMs=" + (delta * 1000.0).ToString("F1",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " spans=" + jumpSpans.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " periods=" + (jumpSpans * _skipM).ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " span_s=" + _skipTspan.ToString("E3",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " hPlan=" + hPlan.ToString("E3",
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " sticky=" + (_skipSticky ? "1" : "0"));
             // The sub-step counter deliberately does NOT advance
             // by delta/hPlan: skipped periods were not marched,
             // and LastStepDone feeds the per-sub-step cost laws
@@ -16361,6 +16442,20 @@ for (int i = 0; i < _ls.Count; i++)
                     comp.MeterReading = mean;
                     if (comp.MeterAccT >= 0.2)
                     {
+                        // Runtime trace: one METER line per window
+                        // rollover (5/s of simulated time per
+                        // meter) — mean/RMS/min-window evidence
+                        // lands in the user log, not only the UI.
+                        Log.Info("METER id=" + comp.Id
+                            + " kind=A t=" + TimeSeconds.ToString(
+                                "0.######",
+                                System.Globalization.CultureInfo.InvariantCulture)
+                            + " windowMs=" + (comp.MeterAccT * 1000.0).ToString("F0",
+                                System.Globalization.CultureInfo.InvariantCulture)
+                            + " mean=" + mean.ToString("G6",
+                                System.Globalization.CultureInfo.InvariantCulture)
+                            + " rms=" + comp.MeterRms.ToString("G6",
+                                System.Globalization.CultureInfo.InvariantCulture));
                         comp.MeterAccSum = 0.0;
                         comp.MeterAccSq = 0.0;
                         comp.MeterAccT = 0.0;
