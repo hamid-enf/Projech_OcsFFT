@@ -103,6 +103,7 @@ namespace Enf.OcsFFT.App.Dialogs
             SelectLogRadio(Enf.OcsFFT.Core.LogVerbosityExtensions.Coerce(
                 config.Logging.Level, Enf.OcsFFT.Core.LogVerbosity.Standard));
             UpdateLogDescription();
+            PowerLabTraceFullCheck.IsChecked = config.Logging.PowerLabTraceFull;
 
             _suppress = false;
         }
@@ -223,6 +224,8 @@ namespace Enf.OcsFFT.App.Dialogs
 
             _config.Logging.Level = Enf.OcsFFT.Core.LogVerbosityExtensions.ConfigValue(SelectedLogLevel());
             Enf.OcsFFT.Core.Log.SetVerbosity(SelectedLogLevel());
+            _config.Logging.PowerLabTraceFull = PowerLabTraceFullCheck.IsChecked == true;
+            Enf.OcsFFT.Core.Log.SetPowerLabTraceFull(_config.Logging.PowerLabTraceFull);
 
             bool devUnlockChanged = DevUnlockCheck.IsChecked != _config.License.DevUnlockAll;
             _config.License.DevUnlockAll = DevUnlockCheck.IsChecked == true;

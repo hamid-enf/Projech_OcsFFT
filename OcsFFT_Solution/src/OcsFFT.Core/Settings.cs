@@ -471,6 +471,14 @@ namespace Enf.OcsFFT.Core
         /// per-second census, DISPLAY_PROV and SCOPE_TRACE diagnostics.</summary>
         public string Level = "standard";
 
+        /// <summary>PowerLab section (2027-01-01): full per-tick
+        /// runtime trace (a SIMTRACE line for every simulation
+        /// worker tick). Off = auto policy (at most 10/s plus
+        /// every slow tick). Persisted in the config.json logging
+        /// section and applied live via Log.SetPowerLabTraceFull —
+        /// deliberately no environment variable / shell dependency.</summary>
+        public bool PowerLabTraceFull;
+
         public LoggingSettings Clone()
         {
             return (LoggingSettings)MemberwiseClone();
@@ -481,7 +489,8 @@ namespace Enf.OcsFFT.Core
             return new Dictionary<string, object>
             {
                 { "level", LogVerbosityExtensions.ConfigValue(
-                    LogVerbosityExtensions.Coerce(Level, LogVerbosity.Standard)) }
+                    LogVerbosityExtensions.Coerce(Level, LogVerbosity.Standard)) },
+                { "powerlab_trace_full", PowerLabTraceFull }
             };
         }
 
@@ -494,6 +503,7 @@ namespace Enf.OcsFFT.Core
             // Repair-not-reject: unknown values fall back to standard.
             LogVerbosity parsed = LogVerbosityExtensions.Coerce(Dicts.AsString(dict, "level", "standard"), LogVerbosity.Standard);
             l.Level = LogVerbosityExtensions.ConfigValue(parsed);
+            l.PowerLabTraceFull = Dicts.AsBool(dict, "powerlab_trace_full", false);
             return l;
         }
     }

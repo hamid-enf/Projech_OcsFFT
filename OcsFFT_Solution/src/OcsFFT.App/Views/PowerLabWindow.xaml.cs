@@ -7886,7 +7886,7 @@ namespace Enf.OcsFFT.App.Views
                 + " probeFs=" + (_probeSampler == null ? 0.0 : _probeSampler.Fs).ToString(
                     CultureInfo.InvariantCulture)
                 + " cpus=" + System.Environment.ProcessorCount
-                + " trace=" + (_traceFull ? "full" : "auto"));
+                + " trace=" + (Enf.OcsFFT.Core.Log.PowerLabTraceFull ? "full" : "auto"));
             _simStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
             _simMaxStepMs = 0.0;
             _tracePrevRetry = _simEngine == null ? 0 : _simEngine.RetryTotalN;
@@ -9086,16 +9086,16 @@ namespace Enf.OcsFFT.App.Views
         private int _simTickGc0;
         // Runtime trace (2027-01-01, owner's demand: realtime
         // stage logging, not one census line). SIMTRACE publishes
-        // per worker tick (rate-limited, POWERLAB_TRACE=full for
-        // every tick); _simStartTs/_simMaxStepMs feed RUN_END.
+        // per worker tick (rate-limited; full when Settings >
+        // Logging > PowerLab trace is on); RUN_END feeds below.
         private long _traceLastTs;
         private long _tracePrevRetry;
         private long _tracePrevFactor;
         private long _simStartTs;
         private double _simMaxStepMs;
-        private static readonly bool _traceFull =
-            System.Environment.GetEnvironmentVariable(
-                "POWERLAB_TRACE") == "full";
+        // The full-trace switch lives in Settings > Logging >
+        // PowerLab trace (Log.PowerLabTraceFull, config.json) —
+        // deliberately no environment-variable dependency.
         // Round-54e (P6): gap decomposition — feed = ScopeFeedTick
         // on the worker, ui = the SimTickUi half (previous tick, it
         // runs after the log line is written).
@@ -9180,7 +9180,8 @@ namespace Enf.OcsFFT.App.Views
 
         // Runtime trace (2027-01-01): per-tick stage evidence from
         // the worker, rate-limited so logging itself never becomes
-        // the bottleneck: every tick under POWERLAB_TRACE=full,
+        // the bottleneck: every tick when the Settings >
+        // Logging > PowerLab trace switch is on,
         // otherwise at most 10/s — and slow ticks (>=50 ms, the
         // ones that freeze/jump) always pass at up to 50/s.
         // Skipped ticks accumulate into the retry/factor deltas.
@@ -9192,8 +9193,9 @@ namespace Enf.OcsFFT.App.Views
                 : (now - _traceLastTs) * 1000.0
                     / System.Diagnostics.Stopwatch.Frequency;
             bool slow = eng.LastStepMs >= 50.0;
-            if (!_traceFull && !slow && sinceMs < 100.0) return;
-            if (!_traceFull && slow && sinceMs < 20.0) return;
+            bool traceFull = Enf.OcsFFT.Core.Log.PowerLabTraceFull;
+            if (!traceFull && !slow && sinceMs < 100.0) return;
+            if (!traceFull && slow && sinceMs < 20.0) return;
             _traceLastTs = now;
             _simMaxStepMs = Math.Max(_simMaxStepMs, eng.LastStepMs);
             var ic = CultureInfo.InvariantCulture;

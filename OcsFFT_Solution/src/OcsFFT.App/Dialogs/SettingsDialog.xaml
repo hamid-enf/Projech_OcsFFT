@@ -242,6 +242,16 @@
                                        Text="Applies immediately — no restart needed. Basic is the smallest file and shows where an error first appeared; Standard keeps run start/end with the stop reason, connections and one-shot events; Deep additionally writes the high-rate per-second diagnostics intended for bench captures. Default: Standard." />
                         </StackPanel>
                     </GroupBox>
+                    <GroupBox Header="POWERLAB TRACE" Margin="0,10,0,0">
+                        <StackPanel>
+                            <CheckBox x:Name="PowerLabTraceFullCheck" Margin="0,0,0,4"
+                                      Content="Full per-tick PowerLab trace (a SIMTRACE line every tick)"
+                                      ToolTip="Settings &gt; Logging &gt; PowerLab trace — applied immediately, no restart, no environment variable" />
+                            <TextBlock TextWrapping="Wrap" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Off (default): auto policy — SIMTRACE at most 10 per second plus every slow tick, the 1-second SIMTICK census, and instant H_DECIDE / SKIP_JUMP / METER events. On: one SIMTRACE line for every simulation worker tick (step cost, h/clamp, pass histogram, phases, gaps, live meter) — bench-capture detail with a larger log file." />
+                        </StackPanel>
+                    </GroupBox>
                 </StackPanel>
             </TabItem>
 

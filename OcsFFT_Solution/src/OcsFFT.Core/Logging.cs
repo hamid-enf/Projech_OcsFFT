@@ -89,6 +89,21 @@ namespace Enf.OcsFFT.Core
             Interlocked.Exchange(ref _verbosity, v);
         }
 
+        private static int _powerLabTraceFull;
+
+        /// <summary>PowerLab full-trace switch (Settings > Logging >
+        /// PowerLab trace). Read from simulation worker threads;
+        /// backed by a volatile int like the verbosity profile.</summary>
+        public static bool PowerLabTraceFull
+        { get { return Volatile.Read(ref _powerLabTraceFull) != 0; } }
+
+        /// <summary>Apply the PowerLab trace switch immediately —
+        /// called at startup from config and on Settings save.</summary>
+        public static void SetPowerLabTraceFull(bool on)
+        {
+            Interlocked.Exchange(ref _powerLabTraceFull, on ? 1 : 0);
+        }
+
         public static void Init(string logDir, bool consoleEcho = false)
         {
             lock (Gate)

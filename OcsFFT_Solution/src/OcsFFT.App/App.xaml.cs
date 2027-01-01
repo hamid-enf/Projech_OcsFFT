@@ -163,6 +163,7 @@ namespace Enf.OcsFFT.App
             // Firmware (board-side) logging is not filtered by this setting.
             Enf.OcsFFT.Core.Log.SetVerbosity(Enf.OcsFFT.Core.LogVerbosityExtensions.Coerce(
                 Config.Logging.Level, Enf.OcsFFT.Core.LogVerbosity.Standard));
+            Enf.OcsFFT.Core.Log.SetPowerLabTraceFull(Config.Logging.PowerLabTraceFull);
             if (Config.Performance.SoftwareRender)
             {
                 System.Windows.Media.RenderOptions.ProcessRenderMode =
