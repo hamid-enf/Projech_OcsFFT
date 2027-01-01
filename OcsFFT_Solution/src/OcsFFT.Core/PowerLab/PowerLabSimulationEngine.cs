@@ -11656,7 +11656,20 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double ki = 1600.0 * kiM / Math.Max(vinG, 2.0);
                 r.Integ += ki * err * h;
                 if (r.Integ < 0.0) r.Integ = 0.0;
-                if (r.Integ > 0.92) r.Integ = 0.92;
+                // 2027-01-13: soft-start anti-windup. The fast PI
+                // (kiMult=4 on this part) otherwise saturates the
+                // integrator at 0.92 while Vout is still low; at
+                // D=0.92 the off-time charge delivery (~0.23 A
+                // into the bench load) cannot lift the 470 uF
+                // output and RBOOST latches at pass-through
+                // (01-12/13 logs: duty slammed 0.92 by ~12 ms,
+                // Vout pinned 5.37 V). During the reference ramp
+                // the integrator ceiling tracks the ramp
+                // (0.92*softF) so duty climbs WITH the output
+                // and charge delivery stays ahead of the load.
+                double iMaxI = (c.RegSoftMs > 0.0 && softF < 1.0)
+                    ? 0.92 * softF : 0.92;
+                if (r.Integ > iMaxI) r.Integ = iMaxI;
             }
             double duty = r.Integ + 0.05 * err;
             if (duty < 0.0) duty = 0.0;
