@@ -11288,6 +11288,16 @@ namespace Enf.OcsFFT.Core.PowerLab
         {
             double vinG = vin - gndV;
             double vfb = Volts(r.Adj);
+            // 2027-01-06: BlankT decrement (mirror of
+            // CommitCtrlReg) — without it the 200 ns blanking
+            // never expires and the peak/trip gates below stay
+            // shut forever (sweep2 retest: iswpk read 0.00 in
+            // every tick, current limit fully disabled).
+            if (r.BlankT > 0.0)
+            {
+                r.BlankT -= h;
+                if (r.BlankT < 0.0) r.BlankT = 0.0;
+            }
             double vSat0, rSlope;
             SwVsatModel(c, out vSat0, out rSlope);
             double isw = 0.0;

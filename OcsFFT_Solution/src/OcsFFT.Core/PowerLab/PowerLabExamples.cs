@@ -2944,6 +2944,14 @@ namespace Enf.OcsFFT.Core.PowerLab
             cbulk.RatedVoltageV = 400.0;
             SchematicComponent u1 = sheet.AddComponent("uc3843-fly", 54, -13);
             SchematicComponent q1 = sheet.AddComponent("nmos", 70, -16);
+            // 2027-01-06 sweep2: the generic nmos part carries
+            // the 0.25 W field-default rating, so the primary
+            // switch "burned" on its first hard conduction
+            // points (|Vds*Id| > 0.25 W at converged march
+            // points). The library describes this part as the
+            // generic IRF540-class device; rate this specimen
+            // at that headline class (100 W, as m-irf540n).
+            q1.RatedPowerW = 100.0;
             SchematicComponent rsense = sheet.AddComponent("resistor", 70, -6);
             rsense.Rotation = 90;
             rsense.Value = "0.47";
