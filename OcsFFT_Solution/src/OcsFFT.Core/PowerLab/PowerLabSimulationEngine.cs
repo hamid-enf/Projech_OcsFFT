@@ -5266,7 +5266,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                     FailureDetail = ex.Message;
                                     break;
                                 }
-                                SaveClipMatrix(a, total);
+                                SaveClipMatrix(_clipLu, total);
                             }
                             else LastStepFactorSkips++;
                         }
@@ -5289,7 +5289,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                 FailureDetail = ex.Message;
                                 break;
                             }
-                            SaveFactoredMatrix(a, total);
+                            SaveFactoredMatrix(lu, total);
                         }
                         else LastStepFactorSkips++;
                             _matValid = true;
@@ -5517,7 +5517,7 @@ namespace Enf.OcsFFT.Core.PowerLab
                                     MarchDelta = 1e7;
                                     break;
                                 }
-                                SaveFactoredMatrix(a, total);
+                                SaveFactoredMatrix(lu, total);
                             }
                             else LastStepFactorSkips++;
                             SolveCount++;
@@ -9941,31 +9941,26 @@ namespace Enf.OcsFFT.Core.PowerLab
             return true;
         }
 
-        private void SaveFactoredMatrix(double[,] a, int total)
+        // 2027-01-21 (perf): snapshot from the LU's pristine
+        // original (bulk Array.Copy) instead of re-reading the
+        // 2-D assembly -- SetMatrix already copied a into the
+        // solver, so this pass is the only copy left per
+        // refactor and it is flat.
+        private void SaveFactoredMatrix(DenseLu solver, int total)
         {
             if (_matPrev == null || _matPrev.Length != total * total)
                 _matPrev = new double[total * total];
-            SavePrevMatrix(a, total, _matPrev);
+            solver.CopyOriginalTo(_matPrev);
         }
 
         // Round-54 (P6): snapshot for the clip-path compare.
-        private void SaveClipMatrix(double[,] a, int total)
+        private void SaveClipMatrix(DenseLu solver, int total)
         {
             if (_clipPrev == null || _clipPrev.Length != total * total)
                 _clipPrev = new double[total * total];
-            SavePrevMatrix(a, total, _clipPrev);
+            solver.CopyOriginalTo(_clipPrev);
         }
 
-        private static void SavePrevMatrix(double[,] a, int total,
-            double[] prev)
-        {
-            for (int r = 0; r < total; r++)
-            {
-                int rb = r * total;
-                for (int c = 0; c < total; c++)
-                    prev[rb + c] = a[r, c];
-            }
-        }
 
         private void CommitHistory(double[] x, double h)
         {
@@ -16521,27 +16516,31 @@ for (int i = 0; i < _ls.Count; i++)
 
         private void SkipEnsureBuffers()
         {
-            _skipSnapCapV = new double[_cs.Count];
-            _skipSnapCapI = new double[_cs.Count];
-            _skipSnapIndI = new double[_ls.Count];
-            _skipSnapResI = new double[_rs.Count];
-            _skipSnapDioV = new double[_ds.Count];
+            // 2027-01-21 (perf): reuse sized buffers across
+            // arms (SkipZeroed keeps them zeroed exactly like
+            // the fresh allocations did) instead of 17 arrays
+            // of gen-0 churn per armed Step.
             int nc = _sheet != null ? _components.Count : 0;
-            _skipSnapTemp = new double[nc];
-            _skipSnapRegPhase = new double[_regs.Count];
-            _skipSnapRegInteg = new double[_regs.Count];
-            _skipSnapRegDuty = new double[_regs.Count];
-            _skipSnapRegFreq = new double[_regs.Count];
-            _skipSnapRegIAvg = new double[_regs.Count];
-            _skipSnapRegSoft = new double[_regs.Count];
-            _skipSnapRegFlags = new double[_regs.Count];
-            _skipRegVacPeak = new double[_regs.Count];
-            _skipRegFaultTime = new double[_regs.Count];
-            _skipSnapXfImp = new double[_xfs.Count];
-            _skipSnapXfI1 = new double[_xfs.Count];
-            _skipSnapXfI2 = new double[_xfs.Count];
-            _skipSnapXfV1 = new double[_xfs.Count];
-            _skipSnapXfV2 = new double[_xfs.Count];
+            _skipSnapCapV = SkipZeroed(_skipSnapCapV, _cs.Count);
+            _skipSnapCapI = SkipZeroed(_skipSnapCapI, _cs.Count);
+            _skipSnapIndI = SkipZeroed(_skipSnapIndI, _ls.Count);
+            _skipSnapResI = SkipZeroed(_skipSnapResI, _rs.Count);
+            _skipSnapDioV = SkipZeroed(_skipSnapDioV, _ds.Count);
+            _skipSnapTemp = SkipZeroed(_skipSnapTemp, nc);
+            _skipSnapRegPhase = SkipZeroed(_skipSnapRegPhase, _regs.Count);
+            _skipSnapRegInteg = SkipZeroed(_skipSnapRegInteg, _regs.Count);
+            _skipSnapRegDuty = SkipZeroed(_skipSnapRegDuty, _regs.Count);
+            _skipSnapRegFreq = SkipZeroed(_skipSnapRegFreq, _regs.Count);
+            _skipSnapRegIAvg = SkipZeroed(_skipSnapRegIAvg, _regs.Count);
+            _skipSnapRegSoft = SkipZeroed(_skipSnapRegSoft, _regs.Count);
+            _skipSnapRegFlags = SkipZeroed(_skipSnapRegFlags, _regs.Count);
+            _skipRegVacPeak = SkipZeroed(_skipRegVacPeak, _regs.Count);
+            _skipRegFaultTime = SkipZeroed(_skipRegFaultTime, _regs.Count);
+            _skipSnapXfImp = SkipZeroed(_skipSnapXfImp, _xfs.Count);
+            _skipSnapXfI1 = SkipZeroed(_skipSnapXfI1, _xfs.Count);
+            _skipSnapXfI2 = SkipZeroed(_skipSnapXfI2, _xfs.Count);
+            _skipSnapXfV1 = SkipZeroed(_skipSnapXfV1, _xfs.Count);
+            _skipSnapXfV2 = SkipZeroed(_skipSnapXfV2, _xfs.Count);
             SkipResetSpanAccum();
         }
 

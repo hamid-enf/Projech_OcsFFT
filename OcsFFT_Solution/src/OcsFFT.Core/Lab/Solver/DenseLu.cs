@@ -217,6 +217,22 @@ namespace Enf.OcsFFT.Core.Lab.Solver
             _singularRow = -1;
         }
 
+        /// <summary>2027-01-21: bulk-copy the matrix exactly as
+        /// set (the pristine original Factor copies from, never
+        /// the L/U factors) into a flat row-major destination.
+        /// Lets callers snapshot the factored matrix for reuse
+        /// compares without re-reading their 2-D assembly.</summary>
+        public void CopyOriginalTo(double[] dst)
+        {
+            if (dst == null) throw new ArgumentNullException(nameof(dst));
+            if (dst.Length != _matrix.Length)
+                throw new ArgumentException(
+                    "destination length " + dst.Length
+                    + ", but this solver was built for " + _n + "x" + _n,
+                    nameof(dst));
+            Array.Copy(_matrix, dst, _matrix.Length);
+        }
+
         /// <summary>Read an entry back as the caller assembled it. Needed by
         /// the MNA assembler to accumulate stamps, and by tests to prove the
         /// matrix was not silently changed.</summary>
