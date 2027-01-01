@@ -892,6 +892,10 @@ namespace Enf.OcsFFT.Core.PowerLab
             public int DiagFallWOth;
             public int DiagFallWOth2;
             public int DiagFallKrow;
+            // 2027-01-17: boost FB sense filter state (the PI
+            // reads the bandwidth-limited sense, not the raw
+            // per-substep pin ripple).
+            public double VfbFilt;
             public double DiagFallIl;
             public int DiagFallMt;
             public bool DiagPrevOn;
@@ -11459,7 +11463,33 @@ namespace Enf.OcsFFT.Core.PowerLab
             double h, double vin, double vsw, double gndV)
         {
             double vinG = vin - gndV;
-            double vfb = Volts(r.Adj);
+            double vfbRaw = Volts(r.Adj);
+            // 2027-01-17: FB sense filtering for the boost PI.
+            // The raw Adj pin carries per-substep switching-phase
+            // ripple (divider body-C companions + output-cap
+            // TR/ESL vertex swings: measured 0.49..0.70 V around
+            // a 0.59 V mean on the MT3608 bench, 01-17 log) --
+            // integrating that ripple rails the integrator at
+            // 0.92 and trips the zero-above-ref cut on most
+            // cycles, so duty chatters 0.92/0 and the rail parks
+            // ~2% low. The silicon FB path is bandwidth-limited;
+            // a tau of 12 switching periods tracks the loop
+            // without hiding real output movement (startup,
+            // line and load steps are >>10 us events). Foldback
+            // severity, PI error, zero-above-ref and the burst
+            // band all read the filtered sense below.
+            if (r.VfbFilt == 0.0) r.VfbFilt = vfbRaw;
+            {
+                double fswFb = c.RegFswHz > 0.0
+                    ? c.RegFswHz : 400000.0;
+                double fsFb = r.FreqScale;
+                if (fsFb < 0.05) fsFb = 0.05;
+                if (fsFb > 1.0) fsFb = 1.0;
+                double fbTau = 12.0 / (fswFb * fsFb);
+                r.VfbFilt += (vfbRaw - r.VfbFilt)
+                    * (h / (fbTau + h));
+            }
+            double vfb = r.VfbFilt;
             // 2027-01-06: BlankT decrement (mirror of
             // CommitCtrlReg) — without it the 200 ns blanking
             // never expires and the peak/trip gates below stay
