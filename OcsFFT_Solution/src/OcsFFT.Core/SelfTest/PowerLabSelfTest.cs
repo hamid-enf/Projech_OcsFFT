@@ -9973,6 +9973,14 @@ namespace Enf.OcsFFT.Core
                 "the load obeys Ohm's law against the ammeter reading", detail: () => $"{SelfTestHost.V(() => vR - iAm * 10.0)}");
             SelfTestHost.Check(Math.Abs(sam.MeterReading - iAm) < 1e-9,
                 "the current reading lands on the component", detail: () => $"{SelfTestHost.V(() => sam.MeterReading - iAm)}");
+            // P0 instruments: on a DC branch the windowed mean and
+            // RMS both equal the branch current (the accumulator
+            // banks every committed sub-step, divided by the
+            // stamped effective resistance).
+            SelfTestHost.Check(Math.Abs(sam.MeterMean - iAm) < 1e-9
+                && Math.Abs(sam.MeterRms - Math.Abs(iAm)) < 1e-9,
+                "P0: the ammeter publishes windowed mean/RMS of the branch current",
+                detail: () => $"{SelfTestHost.V(() => sam.MeterMean - iAm)} | {SelfTestHost.V(() => sam.MeterRms)}");
 
             // (8) smart display units: pick the engineering prefix
             // that reads the value in the 1..1000 window.
@@ -12326,6 +12334,47 @@ namespace Enf.OcsFFT.Core
                     detail: () => "n=" + total
                         + " worst=" + worst.ToString("G4", ic)
                         + " dropped=" + s.Dropped);
+            }
+
+            // ---- P0 gap honesty: a declared discontinuity is
+            //      NOT interpolated across. A 150 ms cycle-skip
+            //      jump used to mint ~150k fabricated chord
+            //      samples; now it is a counted gap with zero
+            //      emitted samples inside it. ----
+            {
+                var s = new PowerLabProbeSampler(1e6, 14);
+                s.Push(0.0, 0.0, 0.0, 0.0);            // arm
+                s.Push(10e-6, 10.0, 0.0, 0.0);         // bracketed: emits
+                long emittedBefore = s.Emitted;
+                s.ReArm(0.15, 5.0, 0.0, 0.0);          // clock jumped
+                s.Push(0.150010, 6.0, 0.0, 0.0);       // bracketed again
+                var tb = new double[4096]; var ab = new double[4096];
+                var bb = new double[4096]; var cb = new double[4096];
+                int n = s.Drain(tb, ab, bb, cb, 4096);
+                bool honest = n > 0;
+                for (int k = 0; k < n; k++)
+                {
+                    if (tb[k] > 10e-6 && tb[k] < 0.15)
+                        honest = false;   // fabricated chord sample
+                }
+                SelfTestHost.Check(emittedBefore == 10 && honest
+                    && s.Gaps == 1 && s.GapSamples > 140000,
+                    "PROBE-S P0: ReArm declares the jump a counted "
+                    + "gap with zero fabricated samples (gaps="
+                    + s.Gaps + " gapSamples=" + s.GapSamples
+                    + " emittedBefore=" + emittedBefore + ")",
+                    detail: () => "gaps=" + s.Gaps
+                        + " gapSamples=" + s.GapSamples
+                        + " n=" + n);
+                // Catastrophe guard: a single Push spanning more
+                // than any legal sub-step also declares the gap.
+                var s2 = new PowerLabProbeSampler(1e6, 14);
+                s2.Push(0.0, 0.0, 0.0, 0.0);
+                s2.Push(0.5, 1.0, 0.0, 0.0);
+                SelfTestHost.Check(s2.Gaps == 1 && s2.Emitted == 0,
+                    "PROBE-S P0: an undeclared >0.3 s Push interval "
+                    + "is a gap, not a chord (gaps=" + s2.Gaps
+                    + " emitted=" + s2.Emitted + ")");
             }
         }
 

@@ -5085,6 +5085,14 @@ namespace Enf.OcsFFT.App.Views
             UpdateMeterReadout();
         }
 
+        // P0 instruments: the panel is a DMM — publish at 5 Hz
+        // (200 ms wall), not per sim tick. The engine value is
+        // already a 200 ms-sim windowed mean; the throttle kills
+        // text churn/autorange flicker on the UI thread. A
+        // component switch always paints immediately.
+        private long _meterPanelTs;
+        private string _meterPanelCompId;
+
         private void UpdateMeterReadout()
         {
             if (MeterPanel == null
@@ -5094,9 +5102,23 @@ namespace Enf.OcsFFT.App.Views
                 _doc.Sheet.FindComponent(_selectedComponentId);
             if (comp == null || (comp.PartId != "voltmeter"
                 && comp.PartId != "ammeter")) return;
-            MeterReadoutText.Text = PowerLabGeometry.FormatEngineering(
+            long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool sameComp = _meterPanelCompId == comp.Id;
+            if (sameComp && _meterPanelTs != 0
+                && nowTs - _meterPanelTs
+                    < System.Diagnostics.Stopwatch.Frequency / 5)
+                return;
+            _meterPanelTs = nowTs;
+            _meterPanelCompId = comp.Id;
+            string text = PowerLabGeometry.FormatEngineering(
                 comp.MeterReading,
                 comp.PartId == "voltmeter" ? "V" : "A");
+            if (comp.PartId == "ammeter")
+            {
+                text += "  rms " + PowerLabGeometry.FormatEngineering(
+                    comp.MeterRms, "A");
+            }
+            MeterReadoutText.Text = text;
         }
 
         // ============================================ repair (round-14)
@@ -8677,7 +8699,16 @@ namespace Enf.OcsFFT.App.Views
                     .RepayS(ahead, commanded);
             double targetSnap = _simTargetT;
             double boostSnap = _simBoost;
-            bool skipOk = speed > 1.0 || ahead > 0.0;
+            // P0 honest live clock (2027-01-01 consolidated
+            // plan): cycle-skip time-warp is an ACCELERATION, not
+            // a pacing tool. Arming it merely because the engine
+            // lags (ahead > 0) turned every MC34063 tick after
+            // settling into a 100-200 ms jump. At x1 the live
+            // view marches honestly (slow is shown as slow);
+            // skip arms only on an explicit speed-up request,
+            // and the sampler now declares the gap instead of
+            // interpolating across it.
+            bool skipOk = speed > 1.0;
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
@@ -9013,6 +9044,14 @@ namespace Enf.OcsFFT.App.Views
         // diagnostic, not normal-use noise.  Standard logs keep the
         // run lifecycle and one-shot fault/melt/burn events; Deep adds
         // solver cost, march grid, wall pacing and scope-feed details.
+        // P0 (2027-01-01): PROMOTED to Info — at one line per
+        // second (~150 B/s) this census is the only evidence that
+        // can separate march cost (ph=), pacing (wr=, lag=) and
+        // skip/gap dishonesty (skipCyc=, gaps=) in a user log;
+        // at Debug the owner's log contained start/stop only and
+        // every diagnosis above was blind. wr= is the TRUE
+        // wall-honest ratio (dSim/dWall); ratio= stays the
+        // requested-dt health index.
         private long _simTickLogAt;
         private int _simTickGc0;
         // Round-54e (P6): gap decomposition — feed = ScopeFeedTick
@@ -9071,11 +9110,11 @@ namespace Enf.OcsFFT.App.Views
             _simWrHasPrev = true;
             _simWrPrevWall = wallNow;
             _simWrPrevSimT = eng.TimeSeconds;
-            Enf.OcsFFT.Core.Log.Debug("SIMTICK run=" + _simActiveRun
+            Enf.OcsFFT.Core.Log.Info("SIMTICK run=" + _simActiveRun
                 + " sheet=" + _simSheetName + " "
                 + string.Format(
                 CultureInfo.InvariantCulture,
-                "stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28} skipWhy={29}",
+                "stepMs={0:F1} h={1:E2} sub={2}/{3} dt={4:E3} adv={5:E3} ratio={6:F3} simT={7:F4} feed={8} probe={9} frameMs={10:F1} gc0={11} drop={12} wr={13:F3} skip={14} ph={15:F1}/{16:F1}/{17:F1}/{18:F1}/{19:F1} feedMs={20:F1} uiMs={21:F1} waitMs={22:F1} rows={23} planar={24} planarFail={25} lag={26:F3} boost={27:F2} skipCyc={28} skipWhy={29} gaps={30} gapSamples={31}",
                 eng.LastStepMs, eng.LastStepH,
                 eng.LastStepDone, eng.LastStepSubsteps,
                 dt, adv, dt > 0 ? adv / dt : 0.0,
@@ -9089,7 +9128,9 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.App.Services.PowerLabPlanarFeed.PublishedSamplesPerChannel,
                 Enf.OcsFFT.App.Services.PowerLabPlanarFeed.Failures,
                 _simLagS, _simBoost, eng.LastStepSkippedPeriods,
-                eng.LastSkipDenyReason));
+                eng.LastSkipDenyReason,
+                _probeSampler == null ? 0L : _probeSampler.Gaps,
+                _probeSampler == null ? 0L : _probeSampler.GapSamples));
         }
 
         // ==== round-39: keyboard shortcuts (tap / hold-ramp) ====

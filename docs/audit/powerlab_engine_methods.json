@@ -1,0 +1,2072 @@
+[
+ {
+  "name": "ResEffectiveOhm",
+  "kind": "method_declaration",
+  "start": 314,
+  "end": 352,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double ResEffectiveOhm(ElR er)",
+  "code_lines": 27,
+  "local_funcs": 0
+ },
+ {
+  "name": "GetSwitchingAwareTau",
+  "kind": "method_declaration",
+  "start": 358,
+  "end": 380,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double GetSwitchingAwareTau(double h, double hintFreqHz)",
+  "code_lines": 18,
+  "local_funcs": 0
+ },
+ {
+  "name": "MovCurrentG",
+  "kind": "method_declaration",
+  "start": 391,
+  "end": 415,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void MovCurrentG(SchematicComponent c,",
+  "code_lines": 22,
+  "local_funcs": 0
+ },
+ {
+  "name": "IndScaleX",
+  "kind": "method_declaration",
+  "start": 430,
+  "end": 438,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double IndScaleX(ElL l)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "IndDcrHot",
+  "kind": "method_declaration",
+  "start": 446,
+  "end": 460,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double IndDcrHot(ElL l)",
+  "code_lines": 15,
+  "local_funcs": 0
+ },
+ {
+  "name": "LCompanion",
+  "kind": "method_declaration",
+  "start": 462,
+  "end": 504,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void LCompanion(ElL l, double h,",
+  "code_lines": 30,
+  "local_funcs": 0
+ },
+ {
+  "name": "ChannelHasProbe",
+  "kind": "method_declaration",
+  "start": 1026,
+  "end": 1029,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public bool ChannelHasProbe(int ch)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "WalkSnapshot",
+  "kind": "method_declaration",
+  "start": 1236,
+  "end": 1284,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double[] WalkSnapshot()",
+  "code_lines": 40,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampNonFinite",
+  "kind": "method_declaration",
+  "start": 1319,
+  "end": 1372,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool StampNonFinite(double[,] a, double[] b, int n,",
+  "code_lines": 52,
+  "local_funcs": 0
+ },
+ {
+  "name": "RowSafe",
+  "kind": "method_declaration",
+  "start": 1378,
+  "end": 1382,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private int RowSafe(int v)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "RowVolt",
+  "kind": "method_declaration",
+  "start": 1387,
+  "end": 1391,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double RowVolt(int row)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "RgDiffMatrix",
+  "kind": "method_declaration",
+  "start": 1403,
+  "end": 1434,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void RgDiffMatrix(double[,] a, double[] b, int total, int n, double hStep)",
+  "code_lines": 32,
+  "local_funcs": 0
+ },
+ {
+  "name": "RgSnapPre",
+  "kind": "method_declaration",
+  "start": 1436,
+  "end": 1477,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void RgSnapPre()",
+  "code_lines": 42,
+  "local_funcs": 0
+ },
+ {
+  "name": "RgSnapDiff",
+  "kind": "method_declaration",
+  "start": 1479,
+  "end": 1536,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void RgSnapDiff(int n, double hStep, bool quiet = false)",
+  "code_lines": 58,
+  "local_funcs": 0
+ },
+ {
+  "name": "RowName",
+  "kind": "method_declaration",
+  "start": 1538,
+  "end": 1549,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private string RowName(int row)",
+  "code_lines": 12,
+  "local_funcs": 0
+ },
+ {
+  "name": "BadDeviceScan",
+  "kind": "method_declaration",
+  "start": 1551,
+  "end": 1597,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private string BadDeviceScan(int br, int bc)",
+  "code_lines": 47,
+  "local_funcs": 0
+ },
+ {
+  "name": "WalkRestore",
+  "kind": "method_declaration",
+  "start": 1599,
+  "end": 1631,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void WalkRestore(double[] s)",
+  "code_lines": 33,
+  "local_funcs": 0
+ },
+ {
+  "name": "XfmrRestore",
+  "kind": "method_declaration",
+  "start": 1637,
+  "end": 1648,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void XfmrRestore(double[] s)",
+  "code_lines": 12,
+  "local_funcs": 0
+ },
+ {
+  "name": "SampleTimeSeconds",
+  "kind": "method_declaration",
+  "start": 1687,
+  "end": 1687,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double SampleTimeSeconds(int i)",
+  "code_lines": 1,
+  "local_funcs": 0
+ },
+ {
+  "name": "SampleVoltages",
+  "kind": "method_declaration",
+  "start": 1688,
+  "end": 1688,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double[] SampleVoltages(int i)",
+  "code_lines": 1,
+  "local_funcs": 0
+ },
+ {
+  "name": "SampleCurrents",
+  "kind": "method_declaration",
+  "start": 1689,
+  "end": 1689,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double[] SampleCurrents(int i)",
+  "code_lines": 1,
+  "local_funcs": 0
+ },
+ {
+  "name": "SampleStresses",
+  "kind": "method_declaration",
+  "start": 1690,
+  "end": 1690,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double[] SampleStresses(int i)",
+  "code_lines": 1,
+  "local_funcs": 0
+ },
+ {
+  "name": "PowerLabSimulationEngine",
+  "kind": "constructor_declaration",
+  "start": 1694,
+  "end": 1694,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private PowerLabSimulationEngine()",
+  "code_lines": 1,
+  "local_funcs": 0
+ },
+ {
+  "name": "FindSheetComponent",
+  "kind": "method_declaration",
+  "start": 1696,
+  "end": 1703,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private SchematicComponent FindSheetComponent(string id)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "FindSheetWire",
+  "kind": "method_declaration",
+  "start": 1705,
+  "end": 1712,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private SchematicWire FindSheetWire(string id)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "Create",
+  "kind": "method_declaration",
+  "start": 1718,
+  "end": 3285,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public static PowerLabSimulationEngine Create(SchematicSheet sheet,",
+  "code_lines": 1277,
+  "local_funcs": 0
+ },
+ {
+  "name": "VertexFor",
+  "kind": "method_declaration",
+  "start": 3289,
+  "end": 3306,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private int VertexFor(GridPoint cell, string pinName)",
+  "code_lines": 18,
+  "local_funcs": 0
+ },
+ {
+  "name": "CellKey",
+  "kind": "method_declaration",
+  "start": 3308,
+  "end": 3312,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static string CellKey(GridPoint c)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "IslandFind",
+  "kind": "method_declaration",
+  "start": 3317,
+  "end": 3325,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static int IslandFind(int[] parent, int v)",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "IslandUnion",
+  "kind": "method_declaration",
+  "start": 3327,
+  "end": 3332,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void IslandUnion(int[] parent, int a, int b)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "SplitWire",
+  "kind": "method_declaration",
+  "start": 3338,
+  "end": 3406,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SplitWire(List<GridPoint> path, WireEdge edge)",
+  "code_lines": 60,
+  "local_funcs": 1
+ },
+ {
+  "name": "CellsBetween",
+  "kind": "method_declaration",
+  "start": 3410,
+  "end": 3462,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static List<GridPoint> CellsBetween(List<GridPoint> path,",
+  "code_lines": 49,
+  "local_funcs": 0
+ },
+ {
+  "name": "CellAt",
+  "kind": "method_declaration",
+  "start": 3464,
+  "end": 3476,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static GridPoint CellAt(GridPoint a, GridPoint b,",
+  "code_lines": 13,
+  "local_funcs": 0
+ },
+ {
+  "name": "OnSegment",
+  "kind": "method_declaration",
+  "start": 3478,
+  "end": 3482,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static bool OnSegment(GridPoint p, GridPoint a, GridPoint b)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "KeyToCell",
+  "kind": "method_declaration",
+  "start": 3484,
+  "end": 3490,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static GridPoint KeyToCell(string key)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "ParseSpiceValue",
+  "kind": "method_declaration",
+  "start": 3496,
+  "end": 3561,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public static double ParseSpiceValue(string text)",
+  "code_lines": 54,
+  "local_funcs": 0
+ },
+ {
+  "name": "LooksLikeWaveformValue",
+  "kind": "method_declaration",
+  "start": 3571,
+  "end": 3581,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static bool LooksLikeWaveformValue(string value)",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "ParseWaveValue",
+  "kind": "method_declaration",
+  "start": 3591,
+  "end": 3699,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void ParseWaveValue(string value,",
+  "code_lines": 102,
+  "local_funcs": 0
+ },
+ {
+  "name": "ParseSourceValue",
+  "kind": "method_declaration",
+  "start": 3701,
+  "end": 3718,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void ParseSourceValue(string value, ElV el)",
+  "code_lines": 18,
+  "local_funcs": 0
+ },
+ {
+  "name": "ParseSourceInfo",
+  "kind": "method_declaration",
+  "start": 3733,
+  "end": 3755,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public static SourceValueInfo ParseSourceInfo(string value)",
+  "code_lines": 23,
+  "local_funcs": 0
+ },
+ {
+  "name": "ParseSourceValue",
+  "kind": "method_declaration",
+  "start": 3761,
+  "end": 3777,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void ParseSourceValue(string value, ElI el)",
+  "code_lines": 17,
+  "local_funcs": 0
+ },
+ {
+  "name": "ParseNumberOrZero",
+  "kind": "method_declaration",
+  "start": 3779,
+  "end": 3783,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double ParseNumberOrZero(string s)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "Tokenize",
+  "kind": "method_declaration",
+  "start": 3787,
+  "end": 3806,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static List<string> Tokenize(string line)",
+  "code_lines": 20,
+  "local_funcs": 0
+ },
+ {
+  "name": "ExtractDeckValue",
+  "kind": "method_declaration",
+  "start": 3808,
+  "end": 3826,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static string ExtractDeckValue(List<string> tokens)",
+  "code_lines": 15,
+  "local_funcs": 0
+ },
+ {
+  "name": "ParseDeckTemp",
+  "kind": "method_declaration",
+  "start": 3828,
+  "end": 3837,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double ParseDeckTemp(string directive)",
+  "code_lines": 10,
+  "local_funcs": 0
+ },
+ {
+  "name": "HasComponent",
+  "kind": "method_declaration",
+  "start": 3839,
+  "end": 3849,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool HasComponent(string compId)",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "ValueMatches",
+  "kind": "method_declaration",
+  "start": 3851,
+  "end": 3919,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool ValueMatches(string compId, string deckValue)",
+  "code_lines": 62,
+  "local_funcs": 0
+ },
+ {
+  "name": "Near",
+  "kind": "method_declaration",
+  "start": 3921,
+  "end": 3925,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static bool Near(double a, double b)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "WaveArgsMatch",
+  "kind": "method_declaration",
+  "start": 3932,
+  "end": 3945,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static bool WaveArgsMatch(ElV d, ElV e)",
+  "code_lines": 14,
+  "local_funcs": 0
+ },
+ {
+  "name": "WaveArgsMatch",
+  "kind": "method_declaration",
+  "start": 3947,
+  "end": 3960,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static bool WaveArgsMatch(ElI d, ElI e)",
+  "code_lines": 14,
+  "local_funcs": 0
+ },
+ {
+  "name": "PinOwned",
+  "kind": "method_declaration",
+  "start": 3962,
+  "end": 3968,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool PinOwned(int vertex, string compId)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "RefreshResistorValues",
+  "kind": "method_declaration",
+  "start": 3979,
+  "end": 3999,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void RefreshResistorValues()",
+  "code_lines": 21,
+  "local_funcs": 0
+ },
+ {
+  "name": "Reset",
+  "kind": "method_declaration",
+  "start": 4003,
+  "end": 4273,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public void Reset()",
+  "code_lines": 240,
+  "local_funcs": 0
+ },
+ {
+  "name": "Step",
+  "kind": "method_declaration",
+  "start": 4278,
+  "end": 4281,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public void Step(double dtSeconds)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "Step",
+  "kind": "method_declaration",
+  "start": 4292,
+  "end": 5731,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public void Step(double dtSeconds, int substepCap,",
+  "code_lines": 943,
+  "local_funcs": 0
+ },
+ {
+  "name": "TheveninOhm",
+  "kind": "method_declaration",
+  "start": 5743,
+  "end": 5841,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double TheveninOhm(int va, int vb)",
+  "code_lines": 85,
+  "local_funcs": 0
+ },
+ {
+  "name": "UfFind",
+  "kind": "method_declaration",
+  "start": 5845,
+  "end": 5853,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static int UfFind(int[] uf, int i)",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "MaxSourceHz",
+  "kind": "method_declaration",
+  "start": 5863,
+  "end": 5895,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double MaxSourceHz()",
+  "code_lines": 27,
+  "local_funcs": 0
+ },
+ {
+  "name": "ChooseStep",
+  "kind": "method_declaration",
+  "start": 5897,
+  "end": 6004,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double ChooseStep(double dt)",
+  "code_lines": 74,
+  "local_funcs": 0
+ },
+ {
+  "name": "WaveLiveFreq",
+  "kind": "method_declaration",
+  "start": 6013,
+  "end": 6038,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double WaveLiveFreq(int wave, WaveGen g,",
+  "code_lines": 26,
+  "local_funcs": 0
+ },
+ {
+  "name": "LiveFreq",
+  "kind": "method_declaration",
+  "start": 6040,
+  "end": 6043,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double LiveFreq(ElV v)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "LiveFreq",
+  "kind": "method_declaration",
+  "start": 6045,
+  "end": 6048,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double LiveFreq(ElI s)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "ResetWaveGen",
+  "kind": "method_declaration",
+  "start": 6050,
+  "end": 6057,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void ResetWaveGen(WaveGen g)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "NextBreakpoint",
+  "kind": "method_declaration",
+  "start": 6066,
+  "end": 6092,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double NextBreakpoint(double t, double tMax)",
+  "code_lines": 27,
+  "local_funcs": 0
+ },
+ {
+  "name": "NextWaveBp",
+  "kind": "method_declaration",
+  "start": 6094,
+  "end": 6140,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double NextWaveBp(WaveGen g, int wave,",
+  "code_lines": 47,
+  "local_funcs": 0
+ },
+ {
+  "name": "NextSweepBp",
+  "kind": "method_declaration",
+  "start": 6142,
+  "end": 6151,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double NextSweepBp(SchematicComponent c,",
+  "code_lines": 10,
+  "local_funcs": 0
+ },
+ {
+  "name": "ClearLimitFlags",
+  "kind": "method_declaration",
+  "start": 6153,
+  "end": 6167,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void ClearLimitFlags()",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "ApplyCurrentLimits",
+  "kind": "method_declaration",
+  "start": 6173,
+  "end": 6205,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool ApplyCurrentLimits(double[] x)",
+  "code_lines": 27,
+  "local_funcs": 0
+ },
+ {
+  "name": "Stamp",
+  "kind": "method_declaration",
+  "start": 6209,
+  "end": 6620,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void Stamp(double[,] a, double[] b, double h)",
+  "code_lines": 280,
+  "local_funcs": 0
+ },
+ {
+  "name": "DutyLevel",
+  "kind": "method_declaration",
+  "start": 6628,
+  "end": 6651,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double DutyLevel(double p, double duty, double e)",
+  "code_lines": 20,
+  "local_funcs": 0
+ },
+ {
+  "name": "EvalWaveform",
+  "kind": "method_declaration",
+  "start": 6663,
+  "end": 6812,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double EvalWaveform(WaveGen g, int wave,",
+  "code_lines": 133,
+  "local_funcs": 0
+ },
+ {
+  "name": "SineMean",
+  "kind": "method_declaration",
+  "start": 6829,
+  "end": 6840,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double SineMean(double freq, double t0,",
+  "code_lines": 12,
+  "local_funcs": 0
+ },
+ {
+  "name": "Frac1",
+  "kind": "method_declaration",
+  "start": 6842,
+  "end": 6846,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double Frac1(double p)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "PhaseOverlap",
+  "kind": "method_declaration",
+  "start": 6848,
+  "end": 6854,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double PhaseOverlap(double a0, double a1,",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "HighPhaseSpan",
+  "kind": "method_declaration",
+  "start": 6856,
+  "end": 6869,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double HighPhaseSpan(double p0, double p1,",
+  "code_lines": 14,
+  "local_funcs": 0
+ },
+ {
+  "name": "TriF",
+  "kind": "method_declaration",
+  "start": 6871,
+  "end": 6875,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double TriF(double p)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "SawF",
+  "kind": "method_declaration",
+  "start": 6877,
+  "end": 6883,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double SawF(double p, double e)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "WaveMean",
+  "kind": "method_declaration",
+  "start": 6885,
+  "end": 6927,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double WaveMean(WaveGen g, int wave,",
+  "code_lines": 43,
+  "local_funcs": 0
+ },
+ {
+  "name": "SourceEmf",
+  "kind": "method_declaration",
+  "start": 6929,
+  "end": 6988,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double SourceEmf(ElV v, double t, double h,",
+  "code_lines": 51,
+  "local_funcs": 0
+ },
+ {
+  "name": "SourceAmps",
+  "kind": "method_declaration",
+  "start": 6992,
+  "end": 7053,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double SourceAmps(ElI s, double t, double h,",
+  "code_lines": 57,
+  "local_funcs": 0
+ },
+ {
+  "name": "SweepCommand",
+  "kind": "method_declaration",
+  "start": 7059,
+  "end": 7070,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public static double SweepCommand(double t, double min,",
+  "code_lines": 12,
+  "local_funcs": 0
+ },
+ {
+  "name": "ThermalFactor",
+  "kind": "method_declaration",
+  "start": 7074,
+  "end": 7077,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double ThermalFactor(double tempcoPpm)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "HumidityLeakFactor",
+  "kind": "method_declaration",
+  "start": 7086,
+  "end": 7093,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double HumidityLeakFactor()",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "CapLeakConductance",
+  "kind": "method_declaration",
+  "start": 7115,
+  "end": 7140,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double CapLeakConductance(SchematicComponent cc,",
+  "code_lines": 26,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampSourceShunt",
+  "kind": "method_declaration",
+  "start": 7145,
+  "end": 7164,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampSourceShunt(double[,] a, double[] b, double h,",
+  "code_lines": 18,
+  "local_funcs": 0
+ },
+ {
+  "name": "NextUniform",
+  "kind": "method_declaration",
+  "start": 7184,
+  "end": 7190,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double NextUniform()",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "NextGaussian",
+  "kind": "method_declaration",
+  "start": 7192,
+  "end": 7200,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double NextGaussian()",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "PnjLimit",
+  "kind": "method_declaration",
+  "start": 7227,
+  "end": 7261,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double PnjLimit(double vold, double vnew,",
+  "code_lines": 19,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampBjt",
+  "kind": "method_declaration",
+  "start": 7263,
+  "end": 7545,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampBjt(double[,] a, double[] b, ElQ q, double h)",
+  "code_lines": 179,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampCapBE",
+  "kind": "method_declaration",
+  "start": 7551,
+  "end": 7560,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampCapBE(double[,] a, double[] b, int x, int y,",
+  "code_lines": 10,
+  "local_funcs": 0
+ },
+ {
+  "name": "JunctionCharge",
+  "kind": "method_declaration",
+  "start": 7567,
+  "end": 7594,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void JunctionCharge(double v, double cj0,",
+  "code_lines": 28,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampChargeBE",
+  "kind": "method_declaration",
+  "start": 7601,
+  "end": 7611,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampChargeBE(double[,] a, double[] b, int x, int y,",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "BjtPoint",
+  "kind": "method_declaration",
+  "start": 7618,
+  "end": 7657,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void BjtPoint(double vbex, double vbcx, double vt,",
+  "code_lines": 40,
+  "local_funcs": 0
+ },
+ {
+  "name": "Softplus",
+  "kind": "method_declaration",
+  "start": 7659,
+  "end": 7664,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double Softplus(double x)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "Sigmoid",
+  "kind": "method_declaration",
+  "start": 7666,
+  "end": 7671,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double Sigmoid(double x)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "MosEval",
+  "kind": "method_declaration",
+  "start": 7680,
+  "end": 7787,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void MosEval(SchematicComponent mc, double tempC,",
+  "code_lines": 89,
+  "local_funcs": 0
+ },
+ {
+  "name": "MosQgdCharge",
+  "kind": "method_declaration",
+  "start": 7793,
+  "end": 7801,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void MosQgdCharge(ElM m, double w, double cgd,",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "MosLimitVds",
+  "kind": "method_declaration",
+  "start": 7820,
+  "end": 7857,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double MosLimitVds(double vold, double vnew)",
+  "code_lines": 38,
+  "local_funcs": 0
+ },
+ {
+  "name": "MosLimit",
+  "kind": "method_declaration",
+  "start": 7859,
+  "end": 7892,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double MosLimit(double vold, double vnew)",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampMosfet",
+  "kind": "method_declaration",
+  "start": 7906,
+  "end": 8092,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampMosfet(double[,] a, double[] b, ElM m,",
+  "code_lines": 145,
+  "local_funcs": 0
+ },
+ {
+  "name": "IgEval",
+  "kind": "method_declaration",
+  "start": 8102,
+  "end": 8176,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void IgEval(SchematicComponent mc, double tempC,",
+  "code_lines": 75,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampIgbt",
+  "kind": "method_declaration",
+  "start": 8190,
+  "end": 8308,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampIgbt(double[,] a, double[] b, ElG g, double h)",
+  "code_lines": 113,
+  "local_funcs": 0
+ },
+ {
+  "name": "TriacGate",
+  "kind": "method_declaration",
+  "start": 8315,
+  "end": 8324,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void TriacGate(SchematicComponent tc, double vg,",
+  "code_lines": 10,
+  "local_funcs": 0
+ },
+ {
+  "name": "TriacThresholds",
+  "kind": "method_declaration",
+  "start": 8331,
+  "end": 8349,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void TriacThresholds(SchematicComponent tc,",
+  "code_lines": 19,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampTriac",
+  "kind": "method_declaration",
+  "start": 8362,
+  "end": 8439,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampTriac(double[,] a, double[] b, ElT t, double h)",
+  "code_lines": 71,
+  "local_funcs": 0
+ },
+ {
+  "name": "DiacLeakConductance",
+  "kind": "method_declaration",
+  "start": 8444,
+  "end": 8451,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double DiacLeakConductance(SchematicComponent xc)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampDiac",
+  "kind": "method_declaration",
+  "start": 8459,
+  "end": 8501,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampDiac(double[,] a, double[] b, ElX x, double h)",
+  "code_lines": 43,
+  "local_funcs": 0
+ },
+ {
+  "name": "LampResistance",
+  "kind": "method_declaration",
+  "start": 8509,
+  "end": 8519,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double LampResistance(SchematicComponent lc)",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "FuseColdResistance",
+  "kind": "method_declaration",
+  "start": 8529,
+  "end": 8537,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double FuseColdResistance(SchematicComponent c)",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "FuseResistance",
+  "kind": "method_declaration",
+  "start": 8543,
+  "end": 8550,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double FuseResistance(SchematicComponent c)  // instance: reads AmbientTemperatureC",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampFuse",
+  "kind": "method_declaration",
+  "start": 8556,
+  "end": 8563,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampFuse(double[,] a, double[] b, ElFuse f, double h)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "XfDcrHot",
+  "kind": "method_declaration",
+  "start": 8568,
+  "end": 8575,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double XfDcrHot(double r25, SchematicComponent c)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "XfLmEff",
+  "kind": "method_declaration",
+  "start": 8583,
+  "end": 8593,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double XfLmEff(SchematicComponent c, double imp)",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampXfmr",
+  "kind": "method_declaration",
+  "start": 8607,
+  "end": 8739,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampXfmr(double[,] a, double[] b, ElXf x, double h)",
+  "code_lines": 121,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampLamp",
+  "kind": "method_declaration",
+  "start": 8741,
+  "end": 8746,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampLamp(double[,] a, double[] b, ElLamp l, double h)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampOpamp",
+  "kind": "method_declaration",
+  "start": 8756,
+  "end": 8884,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampOpamp(double[,] a, double[] b, ElOp op, double h)",
+  "code_lines": 90,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitOpamps",
+  "kind": "method_declaration",
+  "start": 8892,
+  "end": 8946,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitOpamps(double h)",
+  "code_lines": 51,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitXfmr",
+  "kind": "method_declaration",
+  "start": 8955,
+  "end": 9014,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitXfmr(double h)",
+  "code_lines": 60,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampDiode",
+  "kind": "method_declaration",
+  "start": 9030,
+  "end": 9299,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampDiode(double[,] a, double[] b, ElD d, double h)",
+  "code_lines": 164,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampG",
+  "kind": "method_declaration",
+  "start": 9301,
+  "end": 9313,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampG(double[,] a, int va, int vb, double g)",
+  "code_lines": 13,
+  "local_funcs": 0
+ },
+ {
+  "name": "AddRhs",
+  "kind": "method_declaration",
+  "start": 9315,
+  "end": 9323,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void AddRhs(double[] b, int vertex, double current)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "RowOf",
+  "kind": "method_declaration",
+  "start": 9325,
+  "end": 9328,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private int RowOf(int vertex)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "Volts",
+  "kind": "method_declaration",
+  "start": 9331,
+  "end": 9336,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double Volts(int vertex)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "PrevVolts",
+  "kind": "method_declaration",
+  "start": 9352,
+  "end": 9358,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double PrevVolts(int vertex)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "MatrixMatchesFactored",
+  "kind": "method_declaration",
+  "start": 9410,
+  "end": 9413,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool MatrixMatchesFactored(double[,] a, int total)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "MatrixMatchesClipFactored",
+  "kind": "method_declaration",
+  "start": 9420,
+  "end": 9423,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool MatrixMatchesClipFactored(double[,] a, int total)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "MatrixMatchesPrev",
+  "kind": "method_declaration",
+  "start": 9425,
+  "end": 9465,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool MatrixMatchesPrev(double[,] a, int total,",
+  "code_lines": 22,
+  "local_funcs": 0
+ },
+ {
+  "name": "SaveFactoredMatrix",
+  "kind": "method_declaration",
+  "start": 9467,
+  "end": 9472,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SaveFactoredMatrix(double[,] a, int total)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "SaveClipMatrix",
+  "kind": "method_declaration",
+  "start": 9475,
+  "end": 9480,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SaveClipMatrix(double[,] a, int total)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "SavePrevMatrix",
+  "kind": "method_declaration",
+  "start": 9482,
+  "end": 9491,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void SavePrevMatrix(double[,] a, int total,",
+  "code_lines": 10,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitHistory",
+  "kind": "method_declaration",
+  "start": 9493,
+  "end": 9794,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitHistory(double[] x, double h)",
+  "code_lines": 236,
+  "local_funcs": 0
+ },
+ {
+  "name": "SwitchStampSig",
+  "kind": "method_declaration",
+  "start": 9810,
+  "end": 9876,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private long SwitchStampSig()",
+  "code_lines": 49,
+  "local_funcs": 0
+ },
+ {
+  "name": "WireTemperatureC",
+  "kind": "method_declaration",
+  "start": 9883,
+  "end": 9890,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double WireTemperatureC(WireEdge edge)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampAffineRegBranch",
+  "kind": "method_declaration",
+  "start": 9901,
+  "end": 9924,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampAffineRegBranch(double[,] a, double[] b, ElReg r,",
+  "code_lines": 24,
+  "local_funcs": 0
+ },
+ {
+  "name": "CapacitorCurrentOutOf",
+  "kind": "method_declaration",
+  "start": 9926,
+  "end": 9965,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double CapacitorCurrentOutOf(int vertex)",
+  "code_lines": 36,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampReg",
+  "kind": "method_declaration",
+  "start": 9969,
+  "end": 10319,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampReg(double[,] a, double[] b, ElReg r, double h)",
+  "code_lines": 221,
+  "local_funcs": 0
+ },
+ {
+  "name": "SwVsatModel",
+  "kind": "method_declaration",
+  "start": 10326,
+  "end": 10345,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static void SwVsatModel(SchematicComponent c,",
+  "code_lines": 16,
+  "local_funcs": 0
+ },
+ {
+  "name": "NetOf",
+  "kind": "method_declaration",
+  "start": 10357,
+  "end": 10360,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private int NetOf(int v)",
+  "code_lines": 4,
+  "local_funcs": 0
+ },
+ {
+  "name": "FindSwitchInductor",
+  "kind": "method_declaration",
+  "start": 10368,
+  "end": 10408,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private ElL FindSwitchInductor(ElReg r)",
+  "code_lines": 41,
+  "local_funcs": 0
+ },
+ {
+  "name": "AppendNetRows",
+  "kind": "method_declaration",
+  "start": 10413,
+  "end": 10431,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void AppendNetRows(System.Text.StringBuilder sb, int net)",
+  "code_lines": 19,
+  "local_funcs": 0
+ },
+ {
+  "name": "AppendMatrixRow",
+  "kind": "method_declaration",
+  "start": 10436,
+  "end": 10456,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void AppendMatrixRow(System.Text.StringBuilder sb,",
+  "code_lines": 21,
+  "local_funcs": 0
+ },
+ {
+  "name": "PositiveAdjustableRegMarch",
+  "kind": "method_declaration",
+  "start": 10458,
+  "end": 10466,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool PositiveAdjustableRegMarch()",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "SheetHasIsolatedRegMarch",
+  "kind": "method_declaration",
+  "start": 10468,
+  "end": 10476,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool SheetHasIsolatedRegMarch()",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampSwReg",
+  "kind": "method_declaration",
+  "start": 10487,
+  "end": 10619,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampSwReg(double[,] a, double[] b, ElReg r, double h)",
+  "code_lines": 79,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitSwReg",
+  "kind": "method_declaration",
+  "start": 10631,
+  "end": 10957,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitSwReg(ElReg r, SchematicComponent c,",
+  "code_lines": 260,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampBoostReg",
+  "kind": "method_declaration",
+  "start": 10968,
+  "end": 11008,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampBoostReg(double[,] a, double[] b, ElReg r, double h)",
+  "code_lines": 41,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitBoostReg",
+  "kind": "method_declaration",
+  "start": 11025,
+  "end": 11209,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitBoostReg(ElReg r, SchematicComponent c,",
+  "code_lines": 163,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampFlyReg",
+  "kind": "method_declaration",
+  "start": 11223,
+  "end": 11279,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampFlyReg(double[,] a, double[] b, ElReg r, double h)",
+  "code_lines": 45,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitFlyReg",
+  "kind": "method_declaration",
+  "start": 11288,
+  "end": 11332,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitFlyReg(ElReg r, SchematicComponent c,",
+  "code_lines": 43,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampCtrlReg",
+  "kind": "method_declaration",
+  "start": 11342,
+  "end": 11395,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampCtrlReg(double[,] a, double[] b, ElReg r, double h)",
+  "code_lines": 48,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitCtrlReg",
+  "kind": "method_declaration",
+  "start": 11404,
+  "end": 11603,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitCtrlReg(ElReg r, SchematicComponent c,",
+  "code_lines": 155,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampOpto",
+  "kind": "method_declaration",
+  "start": 11613,
+  "end": 11728,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampOpto(double[,] a, double[] b, ElOpto r, double h)",
+  "code_lines": 71,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitRelay",
+  "kind": "method_declaration",
+  "start": 11741,
+  "end": 11798,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitRelay(double h)",
+  "code_lines": 54,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitOpto",
+  "kind": "method_declaration",
+  "start": 11800,
+  "end": 11826,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitOpto(double h)",
+  "code_lines": 27,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampRegOff",
+  "kind": "method_declaration",
+  "start": 11831,
+  "end": 11870,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampRegOff(double[,] a, double[] b, ElReg r,",
+  "code_lines": 31,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitReg",
+  "kind": "method_declaration",
+  "start": 11880,
+  "end": 12035,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitReg(double h)",
+  "code_lines": 138,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampInvReg",
+  "kind": "method_declaration",
+  "start": 12045,
+  "end": 12076,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampInvReg(double[,] a, double[] b, ElReg r, double h)",
+  "code_lines": 32,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitInvReg",
+  "kind": "method_declaration",
+  "start": 12083,
+  "end": 12111,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitInvReg(ElReg r, SchematicComponent c,",
+  "code_lines": 29,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampShuntReg",
+  "kind": "method_declaration",
+  "start": 12121,
+  "end": 12188,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampShuntReg(double[,] a, double[] b, ElReg r, double h)",
+  "code_lines": 51,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitShuntReg",
+  "kind": "method_declaration",
+  "start": 12194,
+  "end": 12227,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitShuntReg(ElReg r, SchematicComponent c,",
+  "code_lines": 34,
+  "local_funcs": 0
+ },
+ {
+  "name": "StampIsoReg",
+  "kind": "method_declaration",
+  "start": 12236,
+  "end": 12273,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void StampIsoReg(double[,] a, double[] b, ElReg r, double h)",
+  "code_lines": 35,
+  "local_funcs": 0
+ },
+ {
+  "name": "CommitIsoReg",
+  "kind": "method_declaration",
+  "start": 12280,
+  "end": 12310,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void CommitIsoReg(ElReg r, SchematicComponent c,",
+  "code_lines": 31,
+  "local_funcs": 0
+ },
+ {
+  "name": "AdvanceRegThermals",
+  "kind": "method_declaration",
+  "start": 12319,
+  "end": 12345,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void AdvanceRegThermals(double h)",
+  "code_lines": 27,
+  "local_funcs": 0
+ },
+ {
+  "name": "AdvanceThermal",
+  "kind": "method_declaration",
+  "start": 12348,
+  "end": 12633,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void AdvanceThermal(double h)",
+  "code_lines": 230,
+  "local_funcs": 0
+ },
+ {
+  "name": "WirePeakNow",
+  "kind": "method_declaration",
+  "start": 12643,
+  "end": 12656,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double WirePeakNow(WireEdge edge)",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "RunWireThermals",
+  "kind": "method_declaration",
+  "start": 12658,
+  "end": 12680,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void RunWireThermals()",
+  "code_lines": 23,
+  "local_funcs": 1
+ },
+ {
+  "name": "EdgeBroken",
+  "kind": "method_declaration",
+  "start": 12682,
+  "end": 12692,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool EdgeBroken(WireEdge edge)",
+  "code_lines": 5,
+  "local_funcs": 0
+ },
+ {
+  "name": "NodeVoltageV",
+  "kind": "method_declaration",
+  "start": 12698,
+  "end": 12705,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double NodeVoltageV(string name)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "WireCurrentA",
+  "kind": "method_declaration",
+  "start": 12709,
+  "end": 12718,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double WireCurrentA(string wireId)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "WireResistanceOhm",
+  "kind": "method_declaration",
+  "start": 12722,
+  "end": 12735,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double WireResistanceOhm(string wireId)",
+  "code_lines": 14,
+  "local_funcs": 0
+ },
+ {
+  "name": "WireStress",
+  "kind": "method_declaration",
+  "start": 12737,
+  "end": 12742,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double WireStress(string wireId)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "WireTemperatureC",
+  "kind": "method_declaration",
+  "start": 12746,
+  "end": 12754,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double WireTemperatureC(string wireId)",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "DiodeDebug",
+  "kind": "method_declaration",
+  "start": 12762,
+  "end": 12816,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public string DiodeDebug(string componentId)",
+  "code_lines": 55,
+  "local_funcs": 0
+ },
+ {
+  "name": "DeviceDebug",
+  "kind": "method_declaration",
+  "start": 12823,
+  "end": 13340,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public string DeviceDebug(string componentId)",
+  "code_lines": 476,
+  "local_funcs": 0
+ },
+ {
+  "name": "DumpRow",
+  "kind": "method_declaration",
+  "start": 13346,
+  "end": 13389,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public string DumpRow(string pinName)",
+  "code_lines": 44,
+  "local_funcs": 0
+ },
+ {
+  "name": "DumpCircuit",
+  "kind": "method_declaration",
+  "start": 13399,
+  "end": 13483,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public string DumpCircuit()",
+  "code_lines": 85,
+  "local_funcs": 0
+ },
+ {
+  "name": "ComponentVoltageV",
+  "kind": "method_declaration",
+  "start": 13487,
+  "end": 13613,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double ComponentVoltageV(string componentId)",
+  "code_lines": 106,
+  "local_funcs": 0
+ },
+ {
+  "name": "ComponentSeriesHenry",
+  "kind": "method_declaration",
+  "start": 13618,
+  "end": 13626,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double ComponentSeriesHenry(string componentId)",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "ComponentShuntFarad",
+  "kind": "method_declaration",
+  "start": 13630,
+  "end": 13640,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double ComponentShuntFarad(string componentId)",
+  "code_lines": 11,
+  "local_funcs": 0
+ },
+ {
+  "name": "ProbeChannelIndex",
+  "kind": "method_declaration",
+  "start": 13643,
+  "end": 13649,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static int ProbeChannelIndex(string partId)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "ProbeVoltage",
+  "kind": "method_declaration",
+  "start": 13655,
+  "end": 13661,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double ProbeVoltage(int channel)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "ComponentCurrentA",
+  "kind": "method_declaration",
+  "start": 13668,
+  "end": 13969,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double ComponentCurrentA(string componentId)",
+  "code_lines": 241,
+  "local_funcs": 0
+ },
+ {
+  "name": "ComponentPowerW",
+  "kind": "method_declaration",
+  "start": 13978,
+  "end": 14087,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double ComponentPowerW(string componentId)",
+  "code_lines": 89,
+  "local_funcs": 0
+ },
+ {
+  "name": "ComponentInductanceH",
+  "kind": "method_declaration",
+  "start": 14093,
+  "end": 14115,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public double ComponentInductanceH(string componentId)",
+  "code_lines": 19,
+  "local_funcs": 0
+ },
+ {
+  "name": "TryComponentPins",
+  "kind": "method_declaration",
+  "start": 14117,
+  "end": 14135,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool TryComponentPins(string componentId,",
+  "code_lines": 19,
+  "local_funcs": 0
+ },
+ {
+  "name": "WireState",
+  "kind": "method_declaration",
+  "start": 14137,
+  "end": 14143,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public WireThermalState WireState(string wireId)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "TakeBrokenWires",
+  "kind": "method_declaration",
+  "start": 14147,
+  "end": 14154,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public List<string> TakeBrokenWires()",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "DetectBurns",
+  "kind": "method_declaration",
+  "start": 14167,
+  "end": 14569,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void DetectBurns(double h)",
+  "code_lines": 303,
+  "local_funcs": 0
+ },
+ {
+  "name": "TakeBurnedParts",
+  "kind": "method_declaration",
+  "start": 14574,
+  "end": 14581,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "public List<string> TakeBurnedParts()",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "DiodeDissipatedW",
+  "kind": "method_declaration",
+  "start": 14606,
+  "end": 14614,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double DiodeDissipatedW(ElD d)",
+  "code_lines": 9,
+  "local_funcs": 0
+ },
+ {
+  "name": "DiodeThermalRTh",
+  "kind": "method_declaration",
+  "start": 14622,
+  "end": 14629,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double DiodeThermalRTh(SchematicComponent c)",
+  "code_lines": 8,
+  "local_funcs": 0
+ },
+ {
+  "name": "AdvanceComponentThermals",
+  "kind": "method_declaration",
+  "start": 14637,
+  "end": 15153,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void AdvanceComponentThermals(double h)",
+  "code_lines": 381,
+  "local_funcs": 0
+ },
+ {
+  "name": "FindWire",
+  "kind": "method_declaration",
+  "start": 15155,
+  "end": 15160,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private WireEdge FindWire(string wireId)",
+  "code_lines": 6,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipArm",
+  "kind": "method_declaration",
+  "start": 15195,
+  "end": 15445,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SkipArm(double dtReq, double hPlan, int stepsPlan,",
+  "code_lines": 220,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipEnsureBuffers",
+  "kind": "method_declaration",
+  "start": 15447,
+  "end": 15471,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SkipEnsureBuffers()",
+  "code_lines": 25,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipResetSpanAccum",
+  "kind": "method_declaration",
+  "start": 15477,
+  "end": 15513,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SkipResetSpanAccum()",
+  "code_lines": 37,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipZeroed",
+  "kind": "method_declaration",
+  "start": 15515,
+  "end": 15521,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double[] SkipZeroed(double[] buf, int n)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipSnapshot",
+  "kind": "method_declaration",
+  "start": 15523,
+  "end": 15580,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SkipSnapshot()",
+  "code_lines": 58,
+  "local_funcs": 0
+ },
+ {
+  "name": "RegFlags",
+  "kind": "method_declaration",
+  "start": 15582,
+  "end": 15588,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private static double RegFlags(ElReg r)",
+  "code_lines": 7,
+  "local_funcs": 0
+ },
+ {
+  "name": "RegFaultCondition",
+  "kind": "method_declaration",
+  "start": 15594,
+  "end": 15613,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private bool RegFaultCondition(ElReg r, SchematicComponent c)",
+  "code_lines": 20,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipDrift",
+  "kind": "method_declaration",
+  "start": 15621,
+  "end": 15784,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private double SkipDrift()",
+  "code_lines": 154,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipCaptureTrace",
+  "kind": "method_declaration",
+  "start": 15786,
+  "end": 15804,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SkipCaptureTrace(double pv1, double pv2,",
+  "code_lines": 19,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipAccumulatePowers",
+  "kind": "method_declaration",
+  "start": 15811,
+  "end": 15874,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SkipAccumulatePowers()",
+  "code_lines": 62,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipBoundary",
+  "kind": "method_declaration",
+  "start": 15885,
+  "end": 15930,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SkipBoundary(",
+  "code_lines": 42,
+  "local_funcs": 0
+ },
+ {
+  "name": "SkipJump",
+  "kind": "method_declaration",
+  "start": 15951,
+  "end": 16233,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void SkipJump(",
+  "code_lines": 249,
+  "local_funcs": 1
+ },
+ {
+  "name": "RecordSample",
+  "kind": "method_declaration",
+  "start": 16237,
+  "end": 16264,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void RecordSample()",
+  "code_lines": 26,
+  "local_funcs": 0
+ },
+ {
+  "name": "UpdateMeterReadings",
+  "kind": "method_declaration",
+  "start": 16271,
+  "end": 16297,
+  "enclosing": "PowerLabSimulationEngine.",
+  "sig": "private void UpdateMeterReadings()",
+  "code_lines": 27,
+  "local_funcs": 0
+ }
+]

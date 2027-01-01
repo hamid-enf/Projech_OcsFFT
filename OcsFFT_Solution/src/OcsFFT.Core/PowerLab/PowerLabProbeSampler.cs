@@ -45,6 +45,14 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         private long _emitted;
         private long _dropped;
+        // P0 honesty (2027-01-01): time the engine JUMPED over
+        // (cycle skip) is a GAP in the stream, not a segment to
+        // interpolate. Gaps counts the discontinuities; GapSamples
+        // estimates the grid points inside them that were honestly
+        // NOT emitted (the old Push filled a 150 ms jump with
+        // ~150k fabricated linearly-interpolated samples).
+        private long _gaps;
+        private long _gapSamples;
 
         /// <summary>fs in Hz (the grid the stream will carry);
         /// capacityPow2 = ring slots as a power of two (clamped
@@ -73,6 +81,13 @@ namespace Enf.OcsFFT.Core.PowerLab
 
         public long Emitted { get { return Volatile.Read(ref _emitted); } }
         public long Dropped { get { return Volatile.Read(ref _dropped); } }
+        /// <summary>Discontinuities declared via ReArm (or the Push
+        /// catastrophe guard) since Reset.</summary>
+        public long Gaps { get { return Volatile.Read(ref _gaps); } }
+        /// <summary>Estimated grid samples inside those gaps —
+        /// deliberately never emitted.</summary>
+        public long GapSamples
+        { get { return Volatile.Read(ref _gapSamples); } }
         public double Fs { get { return 1.0 / _tStep; } }
 
         /// <summary>Clear the grid and the ring (fresh run).</summary>
@@ -86,6 +101,37 @@ namespace Enf.OcsFFT.Core.PowerLab
             _vPrev0 = 0; _vPrev1 = 0; _vPrev2 = 0;
             Volatile.Write(ref _emitted, 0);
             Volatile.Write(ref _dropped, 0);
+            Volatile.Write(ref _gaps, 0);
+            Volatile.Write(ref _gapSamples, 0);
+        }
+
+        /// <summary>PRODUCER: declare a discontinuity at tNow — the
+        /// engine jumped (cycle skip) or restarted its clock, so
+        /// NO solved states bracket the interval before tNow.
+        /// Re-arms the grid at the first grid point after tNow and
+        /// counts the gap; nothing is interpolated across it.
+        /// The scope draws a break, the counters tell the truth.
+        /// Bracketing PUSHES (consecutive marched sub-steps) keep
+        /// the original interpolation semantics untouched.</summary>
+        public void ReArm(double tNow, double v0, double v1, double v2)
+        {
+            if (double.IsNaN(tNow) || double.IsInfinity(tNow)) return;
+            if (_armed && tNow > _tPrev)
+            {
+                Volatile.Write(ref _gaps,
+                    Volatile.Read(ref _gaps) + 1);
+                long missing =
+                    (long)Math.Round((tNow - _tPrev) / _tStep);
+                if (missing > 0)
+                {
+                    Volatile.Write(ref _gapSamples,
+                        Volatile.Read(ref _gapSamples) + missing);
+                }
+            }
+            _armed = true;
+            _tPrev = tNow;
+            _vPrev0 = v0; _vPrev1 = v1; _vPrev2 = v2;
+            _gridK = 1 + (long)Math.Round(tNow / _tStep);
         }
 
         /// <summary>PRODUCER (engine thread): one solved substep.
@@ -110,6 +156,19 @@ namespace Enf.OcsFFT.Core.PowerLab
             }
             double dt = tNow - _tPrev;
             if (dt <= 0.0) return;
+            // Catastrophe guard: no single marched sub-step can
+            // exceed the engine's 0.3 s step cap (ChooseStep), so
+            // a longer interval is a clock discontinuity somebody
+            // forgot to ReArm — declare the gap instead of
+            // fabricating up to hundreds of thousands of samples
+            // along a straight chord. Threshold also scales with
+            // the grid so a slow-rate sampler stays honest.
+            double gapLimit = Math.Max(0.3, 1000.0 * _tStep);
+            if (dt > gapLimit)
+            {
+                ReArm(tNow, v0, v1, v2);
+                return;
+            }
             for (;;)
             {
                 double tg = _gridK * _tStep;

@@ -1264,6 +1264,33 @@ namespace Enf.OcsFFT.Core.PowerLab
         [JsonIgnore]
         public double MeterReading { get; set; }
 
+        /// <summary>P0 instruments (2027-01-01 consolidated plan):
+        /// windowed DC mean and RMS published by the engine's
+        /// per-sub-step meter accumulator. MeterReading carries
+        /// the mean (the DMM number); these keep the pair the
+        /// Properties panel shows next to it. TRANSIENT.</summary>
+        [JsonIgnore]
+        public double MeterMean { get; set; }
+
+        [JsonIgnore]
+        public double MeterRms { get; set; }
+
+        /// <summary>Engine-owned accumulator state for the window
+        /// above: ∫i·dt, ∫i²·dt and the window's elapsed simulated
+        /// seconds. Written only by CommitHistory (once per
+        /// committed sub-step, off the committed solution);
+        /// published and rolled over every 200 ms of simulated
+        /// time by UpdateMeterReadings. TRANSIENT — zeroed on
+        /// engine Reset.</summary>
+        [JsonIgnore]
+        public double MeterAccSum { get; set; }
+
+        [JsonIgnore]
+        public double MeterAccSq { get; set; }
+
+        [JsonIgnore]
+        public double MeterAccT { get; set; }
+
         /// <summary>Drag offset of the live reading pill (cells) —
         /// the meter's display text moves like a designator
         /// (round-16) and persists with the document.</summary>

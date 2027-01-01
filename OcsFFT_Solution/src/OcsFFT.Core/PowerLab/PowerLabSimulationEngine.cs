@@ -4217,6 +4217,16 @@ namespace Enf.OcsFFT.Core.PowerLab
             {
                 _rs[i].IPrev = 0;
                 _rs[i].ThLawInit = false;
+                // P0 instruments: a fresh run starts with empty
+                // meter windows (no stale mean across runs).
+                if (_rs[i].Comp != null)
+                {
+                    _rs[i].Comp.MeterAccSum = 0.0;
+                    _rs[i].Comp.MeterAccSq = 0.0;
+                    _rs[i].Comp.MeterAccT = 0.0;
+                    _rs[i].Comp.MeterMean = 0.0;
+                    _rs[i].Comp.MeterRms = 0.0;
+                }
                 _rs[i].AvgW = 0;
                 _rs[i].HoldS = 0;
                 _rs[i].LastDvSign = 0;
@@ -9790,6 +9800,34 @@ namespace Enf.OcsFFT.Core.PowerLab
                 double vC = Volts(l.A) - Volts(l.B);
                 l.ItLast = (l.Comp != null && l.Comp.Burned)
                     ? 0.0 : vC / LampResistance(l.Comp);
+            }
+            // P0 instruments (2027-01-01): per-sub-step meter
+            // accumulation at the COMMITTED point. The ammeter
+            // divides by ResEffectiveOhm — the exact resistance
+            // the stamp saw (TCR/thermal included) — never by a
+            // re-parse of the component's Value text, so the
+            // readback and the solved shunt cannot disagree by
+            // construction (the x1000 "5 A reads 5 mA" class).
+            // UpdateMeterReadings publishes the window mean/RMS;
+            // this loop only banks ∫i·dt, ∫i²·dt over this
+            // sub-step's h. Cost: one compare per resistor.
+            if (h > 0.0)
+            {
+                for (int i = 0; i < _rs.Count; i++)
+                {
+                    ElR er = _rs[i];
+                    SchematicComponent mc = er.Comp;
+                    if (mc == null || mc.Burned
+                        || mc.PartId != "ammeter") continue;
+                    double rEff = ResEffectiveOhm(er);
+                    if (!(rEff > 0.0)) continue;
+                    double iAm = (Volts(er.A) - Volts(er.B)) / rEff;
+                    if (double.IsNaN(iAm) || double.IsInfinity(iAm))
+                        continue;
+                    mc.MeterAccSum += iAm * h;
+                    mc.MeterAccSq += iAm * iAm * h;
+                    mc.MeterAccT += h;
+                }
             }
         }
 
@@ -16180,6 +16218,24 @@ for (int i = 0; i < _ls.Count; i++)
             }
             _matValid = false;
             TimeSeconds += delta;
+            // P0 sampler honesty: the jumped interval contains NO
+            // solved states, so the probe sampler must not
+            // interpolate a chord across it on the next Push
+            // (that fabricated ~150k samples per 150 ms jump).
+            // Re-arm at the new clock: the stream carries a
+            // counted gap (SIMTICK gaps=/gapSamples=) instead.
+            PowerLabProbeSampler psSkip = ProbeSampler;
+            if (psSkip != null)
+            {
+                double sv1 = 0.0, sv2 = 0.0, sv3 = 0.0;
+                if (_chProbes[0] != null)
+                    sv1 = Volts(_chProbes[0].A) - Volts(_chProbes[0].B);
+                if (_chProbes[1] != null)
+                    sv2 = Volts(_chProbes[1].A) - Volts(_chProbes[1].B);
+                if (_chProbes[2] != null)
+                    sv3 = Volts(_chProbes[2].A) - Volts(_chProbes[2].B);
+                psSkip.ReArm(TimeSeconds, sv1, sv2, sv3);
+            }
             // The sub-step counter deliberately does NOT advance
             // by delta/hPlan: skipped periods were not marched,
             // and LastStepDone feeds the per-sub-step cost laws
@@ -16288,11 +16344,57 @@ for (int i = 0; i < _ls.Count; i++)
                     comp.MeterReading = a - b;
                     continue;
                 }
-                string shunt = comp.Value;
-                if (string.IsNullOrWhiteSpace(shunt)) shunt = "0.001";
-                double ohm = ParseSpiceValue(shunt);
+                // P0 instruments: publish the per-sub-step
+                // accumulator's window mean/RMS. The old law read
+                // ONE instantaneous sample at the end of the Step
+                // — on a pulsed buck input that sample sits at a
+                // fixed PWM phase and reads mA while the DC mean
+                // is amperes. The accumulator sees every sub-step,
+                // so the phase cannot bias the number. The window
+                // rolls over at 200 ms of SIMULATED time.
+                if (comp.MeterAccT > 0.0)
+                {
+                    double mean = comp.MeterAccSum / comp.MeterAccT;
+                    double sq = comp.MeterAccSq / comp.MeterAccT;
+                    comp.MeterMean = mean;
+                    comp.MeterRms = sq > 0.0 ? Math.Sqrt(sq) : 0.0;
+                    comp.MeterReading = mean;
+                    if (comp.MeterAccT >= 0.2)
+                    {
+                        comp.MeterAccSum = 0.0;
+                        comp.MeterAccSq = 0.0;
+                        comp.MeterAccT = 0.0;
+                    }
+                    continue;
+                }
+                // No committed sub-step yet (e.g. right after
+                // Reset): fall back to the instantaneous drop, but
+                // divide by the STAMPED element's effective
+                // resistance — the same helper Stamp uses — never
+                // by a re-parse of the Value string alone. A
+                // Value/shunt mismatch was the x1000 candidate in
+                // secondary report M-01; one source of truth kills
+                // the whole class.
+                double ohm = 0.0;
+                for (int i = 0; i < _rs.Count; i++)
+                {
+                    if (_rs[i].Comp == comp)
+                    {
+                        ohm = ResEffectiveOhm(_rs[i]);
+                        break;
+                    }
+                }
+                if (!(ohm > 0.0))
+                {
+                    string shunt = comp.Value;
+                    if (string.IsNullOrWhiteSpace(shunt))
+                        shunt = "0.001";
+                    ohm = ParseSpiceValue(shunt);
+                }
                 if (double.IsNaN(ohm) || ohm <= 0.0) ohm = 0.001;
                 comp.MeterReading = (a - b) / ohm;
+                comp.MeterMean = comp.MeterReading;
+                comp.MeterRms = Math.Abs(comp.MeterReading);
             }
         }
     }
