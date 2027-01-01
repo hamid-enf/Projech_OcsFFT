@@ -3064,6 +3064,18 @@ namespace Enf.OcsFFT.Core
                         sawBurst = true;
                 }
                 string dbg = e.DeviceDebug(u.Id);
+                // A burst off-interval can start and end between two
+                // outer Step calls.  EdgesN is a lifetime count of
+                // re-arms, so it observes pulse-skip even when the
+                // final snapshot happens to be back in burst mode.
+                string[] debugFields = dbg.Split(' ');
+                foreach (string field in debugFields)
+                {
+                    if (!field.StartsWith("edges=", System.StringComparison.Ordinal)) continue;
+                    int burstEdges;
+                    if (int.TryParse(field.Substring(6), out burstEdges)
+                        && burstEdges > 0) sawBurst = true;
+                }
                 SelfTestHost.Check(v > 2.6 && v < 3.8 && !u.Burned
                     && sawBurst,
                     "SW-O: MP1584 pulse-skips at a ~15 mA load and "
@@ -3297,6 +3309,59 @@ namespace Enf.OcsFFT.Core
                     + "the TL431+PC817 isolated loop (Vload "
                     + v.ToString("G4", ic) + ")",
                     detail: () => $"{SelfTestHost.V(() => v)} {e.DeviceDebug(u1.Id)}");
+            }
+
+
+            // ---- SW-G2: the high-side offset must also close IN KCL --
+            {
+                SchematicComponent u, rl, vm;
+                var sheet = SwTestSheet("lm2576-5.0", "12", "5", 10.0,
+                    false, false, out u, out rl, out vm);
+                SchematicComponent source = null, cin = null;
+                foreach (var c in sheet.Components)
+                {
+                    if (c.PartId == "vsource" && source == null) source = c;
+                    if (c.PartId == "cap-pol" && cin == null) cin = c;
+                }
+                source.SourceNoise = 0.0;
+                source.SourceRipple = 0.0;
+                source.SourceTempcoPpm = 0.0;
+                PowerLabSimulationEngine e = TestCreate(sheet, amb, null);
+                int onSamples = 0;
+                double maxKclError = 0.0;
+                double lastInput = 0.0, lastExpected = 0.0;
+                for (int i = 0; i < 12; i++)
+                {
+                    e.Step(0.001);
+                    // Use the solved SW node, not the next PWM state in
+                    // DeviceDebug, to select samples stamped with HS on.
+                    if (e.NodeVoltageV(u.Id + ".sw") < 1.0) continue;
+                    onSamples++;
+                    double vsat = u.RegVsatV > 0.0 ? u.RegVsatV : 1.16;
+                    double v0 = 0.56 * vsat;
+                    double rs = Math.Max(1e-4, 0.44 * vsat / 3.0);
+                    double isw = (e.NodeVoltageV(u.Id + ".in") - v0
+                        - e.NodeVoltageV(u.Id + ".sw")) / rs;
+                    if (isw < 0.0) isw = 0.0;
+                    // At INP the source and CIN together supply the
+                    // high-side branch and the regulator's Iq.  The
+                    // old one-sided Norton offset injected a phantom
+                    // g*v0 current at IN instead of closing this KCL.
+                    double input = -e.ComponentCurrentA(source.Id)
+                        - e.ComponentCurrentA(cin.Id);
+                    double expected = isw + u.RegIqA;
+                    maxKclError = Math.Max(maxKclError, Math.Abs(input - expected));
+                    lastInput = input;
+                    lastExpected = expected;
+                }
+                SelfTestHost.Check(!e.Faulted && onSamples >= 3
+                    && maxKclError < 0.1,
+                    "SW-G2: buck high-side offset closes input KCL "
+                    + "(on samples=" + onSamples + ", max error="
+                    + maxKclError.ToString("G4", ic) + " A)",
+                    detail: () => $"{SelfTestHost.V(() => lastInput)} | "
+                        + $"{SelfTestHost.V(() => lastExpected)} | "
+                        + $"{SelfTestHost.V(() => maxKclError)}");
             }
 
         }

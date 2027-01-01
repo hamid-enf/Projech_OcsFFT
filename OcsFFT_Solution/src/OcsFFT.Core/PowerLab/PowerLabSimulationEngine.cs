@@ -10598,6 +10598,11 @@ namespace Enf.OcsFFT.Core.PowerLab
                 r.LsStamped = false;
                 r.HsStamped = true;
                 StampG(a, r.In, r.Out, g);
+                // The saturation offset belongs to the two-terminal
+                // high-side branch: inject equal and opposite Norton
+                // currents at IN and SW.  Omitting the IN term leaves
+                // a phantom g*vSat0 current in every on-state buck.
+                AddRhs(b, r.In, g * vSat0);
                 AddRhs(b, r.Out, -g * vSat0);
             }
             double iq = (sdOff || r.HiccupT > 0.0) ? 80e-6
